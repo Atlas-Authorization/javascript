@@ -1,5 +1,9 @@
 # @atlasauth/backend changelog
 
+## 0.72.1
+
+- `oauth_tokens.revoked` event type: `reason` can be `scopes_narrowed` (the grant lost a scope the family held).
+
 ## 0.72.0
 
 - Mount handlers: `trustProxy: 'cloudflare'` uses `CF-Connecting-IP` when the connecting peer is a Cloudflare address.

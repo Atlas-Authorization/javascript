@@ -1573,8 +1573,8 @@ export type WebhookDataOAuthTokensRevoked = {
   audience: string | null;
   /** Single access tokens (their `jti`) revoked on their own; empty when the whole family ended. */
   access_token_jtis: string[];
-  /** client_level_lowered: the client's level (certified, verified) dropped and this family held a scope gated on the old level; refresh_token_reuse: a rotated refresh token was replayed; client_revoked: the client called /oauth2/revoke; admin_revoked / user_revoked: the grant was ended by an operator or the user. */
-  reason: "refresh_token_reuse" | "client_revoked" | "client_level_lowered" | "admin_revoked" | "user_revoked" | "grant_revoked" | "logout";
+  /** scopes_narrowed: the grant lost a scope this family held (a re-consent that unticked it, a grant management replace, or a narrowing through the grants API), so the family ended and the client gets narrowed tokens by authorizing again; client_level_lowered: the client's level (certified, verified) dropped and this family held a scope gated on the old level; refresh_token_reuse: a rotated refresh token was replayed; client_revoked: the client called /oauth2/revoke; admin_revoked / user_revoked: the grant was ended by an operator or the user. */
+  reason: "refresh_token_reuse" | "client_revoked" | "client_level_lowered" | "scopes_narrowed" | "admin_revoked" | "user_revoked" | "grant_revoked" | "logout";
   /** When the family ended (epoch ms). */
   revoked_at: number;
   [key: string]: unknown;
