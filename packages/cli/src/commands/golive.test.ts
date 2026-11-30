@@ -197,6 +197,19 @@ describe('atlas golive', () => {
       expect(io.stdout()).toContain('verifier is api');
     });
 
+    it('verifier: api also passes the server preflight issuer findings instead of warning', async () => {
+      const findings = ['issuer_changed_recently', 'env_values_stale'].map((code) => ({ severity: 'warning', code, message: 'set ATLAS_PREVIOUS_ISSUERS', fix: 'x' }));
+      const { make } = setup(mockApi({ 'GET /v1/instance/preflight': { findings } }));
+      const io = captureIO();
+      const ctx = { ...make(io), readFile: (f: string) => (f === 'atlas.yaml' ? 'verifier: api\n' : '') };
+      expect(await run(['golive', '--origin', 'https://app.example.com'], ctx)).toBe(0);
+      expect(io.stdout()).not.toContain('⚠ preflight/');
+      expect(io.stdout()).toContain('✓ preflight/issuer_changed_recently — not applicable: verifier is api');
+      const io2 = captureIO();
+      await run(['golive', '--origin', 'https://app.example.com'], setup(mockApi({ 'GET /v1/instance/preflight': { findings } })).make(io2));
+      expect(io2.stdout()).toContain('⚠ preflight/env_values_stale');
+    });
+
     it('--config <file> with verifier: api does the same', async () => {
       const { make } = setup(moved());
       const io = captureIO();

@@ -73,6 +73,9 @@ export function domainFor(domains: Domain[], host: string): Domain | undefined {
 /** Warnings that have their own golive step (so the preflight step does not repeat them). */
 const OWN_STEP_WARNINGS = new Set(['secret_key_unscoped_in_use']);
 
+/** Issuer-move findings: moot for `verifier: api` apps, which pin no issuer or key set. */
+export const ISSUER_PIN_WARNINGS = new Set(['issuer_changed_recently', 'env_values_stale']);
+
 /** Unacknowledged preflight warnings, one per finding: the same ones `atlas doctor` counts. */
 export function preflightWarnings(findings: PreflightFinding[]): CheckResult[] {
   return findings
@@ -316,7 +319,11 @@ export async function golive(ctx: RunContext, args: ParsedArgs): Promise<number>
         `Give the instance an email provider: atlas init --product <product> --email-provider brevo --email-from "Name <noreply@example.com>" --email-key-file <path|->, or PUT /v1/messaging_providers/email {"transport":"brevo","from_address":"Name <noreply@example.com>","config":{"api_key":"<key>"}}. Or turn the email methods off: PATCH /v1/instance with auth_config.strategies emailCode: false, emailLink: false, password: false. Then run golive again.`,
       );
     }
-    for (const w of pre.warnings ?? []) warn(w.id, `${w.detail}${w.fix ? ` Fix: ${w.fix}` : ''}`);
+    const apiVerifierPre = readVerifier(ctx, str(v, 'config')) === 'api';
+    for (const w of pre.warnings ?? []) {
+      if (apiVerifierPre && ISSUER_PIN_WARNINGS.has(w.id.slice('preflight/'.length))) pass(w.id, 'not applicable: verifier is api (tokens are checked with POST /v1/tokens/verify, no issuer is pinned)');
+      else warn(w.id, `${w.detail}${w.fix ? ` Fix: ${w.fix}` : ''}`);
+    }
     current = 'login_readiness';
     check(await loginReadinessCheck(api, origin.origin));
 

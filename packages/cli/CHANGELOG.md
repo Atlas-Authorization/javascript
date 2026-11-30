@@ -1,5 +1,9 @@
 # @atlasauth/cli changelog
 
+## 0.59.1
+
+- `atlas golive` with `verifier: api` also passes the `issuer_changed_recently` and `env_values_stale` preflight findings instead of warning (no issuer is pinned when tokens are checked with POST /v1/tokens/verify).
+
 ## 0.59.0
 
 - `atlas init --dry-run` prints the plan and writes nothing; the app is found by its id in the local manifest or by name in any case; Google is sent as `strategies.oauthProviders`; `--force` backs up an env file first; `init --next` appends to an existing `.env.example`.
