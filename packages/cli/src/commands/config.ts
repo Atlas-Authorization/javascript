@@ -1559,7 +1559,7 @@ const RESOURCE_SERVER_KEYS = [
   'signing_alg',
 ] as const;
 /** What else a resource server carries: the metadata flag, token formats and lifetimes, scope presets and introspecting clients. */
-const RESOURCE_SERVER_SETTINGS = ['scope_presets', 'publish_resource_metadata', 'access_token_format', 'refresh_token_absolute_ttl_seconds', 'refresh_token_idle_ttl_seconds', 'introspection_client_ids', 'grant_metadata_claims', 'default_login_url', 'default_consent_url'] as const;
+const RESOURCE_SERVER_SETTINGS = ['scope_presets', 'publish_resource_metadata', 'access_token_format', 'refresh_token_absolute_ttl_seconds', 'refresh_token_idle_ttl_seconds', 'introspection_client_ids', 'grant_metadata_claims', 'default_login_url', 'default_consent_url', 'open_clients_offline_access'] as const;
 const ROLE_KEYS = ['key', 'name', 'description', 'permissions'] as const;
 const PERMISSION_KEYS = ['key', 'name', 'description', 'implies'] as const;
 const CUSTOM_PROVIDER_KEYS = [

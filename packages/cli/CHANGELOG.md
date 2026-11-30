@@ -1,5 +1,9 @@
 # @atlasauth/cli changelog
 
+## 0.58.0
+
+- `atlas.yaml`: resource server `open_clients_offline_access` (exported, applied and copied by `move-origin`).
+
 ## 0.57.0
 
 - `atlas.yaml`: provider `mode: app_only`, connection `credentials`, `token_body_template`, `egress_proxy`, `oauthProvider.advanced.pathMountAliases`, `session.userClaims`, `delegationTokens.localSigning`.

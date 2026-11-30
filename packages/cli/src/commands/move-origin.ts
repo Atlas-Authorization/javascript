@@ -123,7 +123,7 @@ export async function moveOrigin(ctx: RunContext, args: ParsedArgs): Promise<num
       const src = rows.find((r) => r.identifier === oldId);
       if (!src) throw new Error(`no resource server with identifier ${oldId}`);
       const body: Record<string, unknown> = { identifier: newId };
-      for (const k of ['name', 'scopes', 'token_ttl_seconds', 'scope_presets', 'publish_resource_metadata', 'access_token_format', 'refresh_token_absolute_ttl_seconds', 'refresh_token_idle_ttl_seconds', 'introspection_client_ids', 'default_login_url', 'default_consent_url']) {
+      for (const k of ['name', 'scopes', 'token_ttl_seconds', 'scope_presets', 'publish_resource_metadata', 'access_token_format', 'refresh_token_absolute_ttl_seconds', 'refresh_token_idle_ttl_seconds', 'introspection_client_ids', 'default_login_url', 'default_consent_url', 'open_clients_offline_access']) {
         if (src[k] !== undefined && src[k] !== null) body[k] = src[k];
       }
       await http.post('/v1/resource_servers', body);

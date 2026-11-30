@@ -31,6 +31,8 @@ export interface ResourceServer {
   /** Delegated sign-in / consent pages (https) for authorizations naming this API; null = none. */
   default_login_url?: string | null;
   default_consent_url?: string | null;
+  /** Whether clients that registered openly may be granted offline_access and a refresh token bound to this API. */
+  open_clients_offline_access?: boolean;
   created_at: number;
   updated_at: number;
 }
@@ -52,6 +54,8 @@ export interface ResourceServerTokenFields {
   /** https sign-in / consent pages for authorizations that name this API as their resource, when the client has none (covers open registration); null clears. */
   default_login_url?: string | null;
   default_consent_url?: string | null;
+  /** Let clients that registered openly (no initial access token, or a URL client_id) be granted offline_access and a refresh token bound to this API. Default false. */
+  open_clients_offline_access?: boolean;
 }
 
 export interface CreateResourceServerBody extends ResourceServerTokenFields {

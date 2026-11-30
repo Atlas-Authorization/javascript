@@ -1,5 +1,9 @@
 # @atlasauth/backend changelog
 
+## 0.71.0
+
+- Resource servers take `open_clients_offline_access`: clients that registered openly can be granted `offline_access` and a refresh token bound to that API.
+
 ## 0.70.0
 
 - Grant context: `grantOfAccessToken`; `resourceServers` take `grant_metadata_claims`.
