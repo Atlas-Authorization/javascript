@@ -77,7 +77,8 @@ export function delegationSigningKeysResource(request: RequestFn) {
       return request({ method: 'POST', path: `/v1/delegation_signing_keys/${enc(id)}/revoke`, body, idempotencyKey });
     },
     /** `POST /v1/delegation_tokens/report`: put up to 100 locally signed tokens on their users' audit trails. `createDelegationSigner` calls this for you. */
-    report(body: { tokens: string[] }): Promise<DelegationTokenReportResult> {
+    /** Each entry is the compact token, or `{ token, reason }` with the per-call reason (at most 200 characters) for the user's audit trail. */
+    report(body: { tokens: Array<string | { token: string; reason?: string }> }): Promise<DelegationTokenReportResult> {
       return request({ method: 'POST', path: '/v1/delegation_tokens/report', body });
     },
   };

@@ -1,5 +1,10 @@
 # @atlasauth/react changelog
 
+## 0.45.0
+
+- `<SignIn>` / `<SignUp>`: `onExchangeError` and `signOutOnRefuse` (default true): a refused `exchange` shows the server's message and signs the Atlas session out.
+- The sign-up link hides on an invitation-only instance (`sign_up_mode: restricted`) unless you pass `signUpUrl`.
+
 ## 0.44.1
 
 - **behaviour:** the provider keeps proactive session-token refreshes at least 5 s apart, so a token already inside its refresh window (a failed refresh that re-checked the session, a very short token lifetime) can no longer start a request / secure-store write / re-render loop (about every 250 ms on React Native).

@@ -8,7 +8,7 @@ import { redactDeep, scrubText } from '../redact';
 import { httpFor, writeManifest } from '../project';
 import { instanceCredential } from './project-commands';
 import { wantsJson } from './shared';
-import { connectCookieMunchSide, connectPartners, integrationsKeyHint, parsePartners, readConnectFields, readKeysFile } from './golive-connect';
+import { connectCookieMunchSide, connectPartners, integrationsKeyHint, parsePartners, readConnectFields, readKeysFile, readVerifier } from './golive-connect';
 
 /**
  * `atlas golive --origin <url>`: take an instance from "configured" to "live"
@@ -243,13 +243,16 @@ export async function golive(ctx: RunContext, args: ParsedArgs): Promise<number>
     // Values `atlas env` copied into other systems carry the old issuer once it moved: say so, and keep the manifest current.
     const recorded = cred.instance?.issuer ? trimSlash(cred.instance.issuer) : null;
     if (issuerMoved || (recorded && recorded !== expected)) {
+      // `verifier: api` (atlas.yaml): the app checks tokens with POST /v1/tokens/verify, so it holds no issuer or key-set variable to go stale.
+      const apiVerifier = readVerifier(ctx, str(v, 'config')) === 'api';
       const product = cred.manifest?.product ?? '<product>';
       const envFlag = cred.instance && cred.instance.environment !== 'production' ? ` --instance-env ${cred.instance.environment}` : '';
       envDiff = envDiffLines(
         { issuer: recorded ?? issuerBefore, discovery: before?.discovery_url ?? null, jwks: before?.jwks_uri ?? null, fapi: before?.frontend_api_host ?? null },
         { issuer: expected!, discovery: instance.discovery_url ?? null, jwks: instance.jwks_uri ?? null, fapi: instance.frontend_api_host ?? before?.frontend_api_host ?? null },
       );
-      warn('env_values_stale', `the issuer is now ${expected}${recorded && recorded !== expected ? ` (your last 'atlas env' wrote ${recorded})` : ''}. Change these in your hosting: ${envDiff.join('; ')}. Re-run: atlas env --product ${product}${envFlag} --format dotenv, and redeploy.`);
+      if (apiVerifier) pass('env_values', `the issuer is now ${expected}; nothing to change: verifier is api (tokens are checked with POST /v1/tokens/verify)`);
+      else warn('env_values_stale', `the issuer is now ${expected}${recorded && recorded !== expected ? ` (your last 'atlas env' wrote ${recorded})` : ''}. Change these in your hosting: ${envDiff.join('; ')}. Re-run: atlas env --product ${product}${envFlag} --format dotenv, and redeploy.`);
       if (!dry && cred.manifest && cred.instance) {
         cred.instance.issuer = expected;
         cred.instance.discovery_url = instance.discovery_url ?? `${expected}/.well-known/openid-configuration`;

@@ -60,6 +60,8 @@ function SignInFlow(props: FlowProps) {
     afterUrl: props.afterUrl,
     onSignedIn: props.onSignedIn,
     exchange: props.exchange,
+    onExchangeError: props.onExchangeError,
+    signOutOnRefuse: props.signOutOnRefuse,
     referral: props.referral,
     referralConsent: props.referralConsent,
   });

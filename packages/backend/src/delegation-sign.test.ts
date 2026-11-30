@@ -87,6 +87,20 @@ describe('the signer', () => {
     await expect(s.signer.sign({ userId: 'u', audience: aud, scopes: ['x'], actor: { sub: 'a' }, ttlSeconds: 301 })).rejects.toThrow();
   });
 
+  it('reports the per-call reason with the token, and refuses a reason over 200 characters', async () => {
+    const pair = await generateDelegationKeyPair();
+    const sent: unknown[] = [];
+    const reporter = { report: async (body: { tokens: unknown[] }): Promise<DelegationTokenReportResult> => { sent.push(...body.tokens); return { object: 'delegation_token_report', data: [], recorded: body.tokens.length, duplicates: 0, rejected: 0 }; } };
+    const signer = await createDelegationSigner({ keyId: 'dsk_1', privateKeyPem: pair.privateKeyPem, issuer, reporter: reporter as never, flushIntervalMs: 0 });
+    const { token } = await signer.sign({ userId: 'u', audience: aud, scopes: ['orders:read'], actor: { sub: 'a' }, reason: 'Refund order 42' });
+    const plain = await signer.sign({ userId: 'u', audience: aud, scopes: ['orders:read'], actor: { sub: 'a' } });
+    await signer.close();
+    expect(sent).toEqual([{ token, reason: 'Refund order 42' }, plain.token]);
+    // The reason is for the audit trail only, never a claim.
+    expect(JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString())).not.toHaveProperty('reason');
+    await expect(signer.sign({ userId: 'u', audience: aud, scopes: ['x'], actor: { sub: 'a' }, reason: 'x'.repeat(201) })).rejects.toThrow(RangeError);
+  });
+
   it('batches reports, keeps tokens queued on failure and flushes on close', async () => {
     const pair = await generateDelegationKeyPair();
     const calls: string[][] = [];

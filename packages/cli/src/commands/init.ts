@@ -45,6 +45,8 @@ const STRATEGY_ALIASES: Record<string, string> = {
   username: 'username',
   siwe: 'siwe',
 };
+/** Every sign-in strategy that is a plain on/off switch in auth_config.strategies; anything else is an OAuth provider id. */
+const FLAG_STRATEGIES = new Set([...Object.values(STRATEGY_ALIASES), 'siws', 'siwb', 'siwf', 'anonymous', 'kerberos']);
 /** Strategies that need email delivery: turned on only once the instance can send. */
 const EMAIL_STRATEGIES = new Set(['emailCode', 'emailLink']);
 
@@ -66,6 +68,20 @@ const EMAIL_YAML_HINT = [
 ];
 const snake = (s: string) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 
+/**
+ * One `--strategies` entry: an on/off switch (`email_code`, `emailCode`) or a social provider
+ * (`google`, `oauth_google`, `oauthGoogle`). The API has no `oauthGoogle` strategy key: social
+ * providers are listed in `strategies.oauthProviders` as plain ids.
+ */
+export function classifyStrategy(raw: string): { flag: string } | { provider: string } {
+  const key = STRATEGY_ALIASES[raw] ?? camel(raw);
+  if (FLAG_STRATEGIES.has(key)) return { flag: key };
+  const stripped = raw.replace(/^oauth[_-]?/i, '');
+  const provider = snake(stripped.charAt(0).toLowerCase() + stripped.slice(1)).replace(/-/g, '_');
+  if (!/^[a-z][a-z0-9_]*$/.test(provider)) throw new CliError(`--strategies: '${raw}' is neither a sign-in method nor a social provider id like google.`);
+  return { provider };
+}
+
 type EmailMode = 'managed' | 'provider' | 'development' | 'none';
 type EmailProvider = (typeof EMAIL_PROVIDERS)[number];
 
@@ -76,6 +92,10 @@ interface InitOptions {
   domain?: string;
   authHost?: string;
   strategies: string[];
+  /** Social providers to list in strategies.oauthProviders (their credentials are set separately). */
+  oauthProviders: string[];
+  /** Print the plan and stop: no remote write, no local file. */
+  dryRun: boolean;
   email: EmailMode;
   emailFrom?: string;
   emailProvider?: EmailProvider;
@@ -168,7 +188,9 @@ function parseOptions(args: ParsedArgs): InitOptions {
     if (!(x in EXTRA_KEY_PRESETS)) throw new CliError(`--key-preset can also mint ${Object.keys(EXTRA_KEY_PRESETS).join(' and ')}, got '${x}'.`);
   }
   const allowNoEmail = v['allow-no-email'] === true;
-  const strategies = list(v, 'strategies').map((s) => STRATEGY_ALIASES[s] ?? camel(s));
+  const classified = list(v, 'strategies').map(classifyStrategy);
+  const strategies = [...new Set(classified.flatMap((c) => ('flag' in c ? [c.flag] : [])))];
+  const oauthProviders = [...new Set(classified.flatMap((c) => ('provider' in c ? [c.provider] : [])))];
   const redirects = list(v, 'client-redirect');
   for (const r of redirects) {
     try {
@@ -201,6 +223,8 @@ function parseOptions(args: ParsedArgs): InitOptions {
     domain,
     authHost: str(v, 'auth-host') || (domain ? `auth.${domain}` : undefined),
     strategies,
+    oauthProviders,
+    dryRun: v['dry-run'] === true,
     email: emailRaw,
     emailGiven: str(v, 'email') !== undefined || Boolean(domain),
     emailFrom: str(v, 'email-from') || (emailRaw === 'managed' && domain ? `noreply@mail.${domain}` : undefined),
@@ -220,7 +244,7 @@ function parseOptions(args: ParsedArgs): InitOptions {
 }
 
 /** The platform key and API URL: ATLAS_PLATFORM_KEY, else a stored profile holding a psk_ key. */
-function platformAuth(ctx: RunContext, args: ParsedArgs): { secretKey: string; apiUrl: string } {
+export function platformAuth(ctx: RunContext, args: ParsedArgs): { secretKey: string; apiUrl: string } {
   const file = ctx.config.load();
   const profile = str(args.values, 'profile') || file.active_profile || 'default';
   const stored = file.profiles[profile];
@@ -262,6 +286,11 @@ interface InstanceRow {
   auth_config_resolved?: { strategies?: Record<string, unknown> };
   /** Switched-on methods not offered to users until an email provider exists. */
   inactive_methods?: Array<{ method: string; reason: string }>;
+}
+
+/** The app recorded in the local manifest wins; otherwise the name, compared without regard to case. */
+function findApp(apps: AppRow[], recordedId: string | undefined, name: string, env: string): AppRow | undefined {
+  return (recordedId ? apps.find((a) => a.id === recordedId) : undefined) ?? apps.find((a) => a.name.toLowerCase() === name.toLowerCase() && a.environment === env);
 }
 
 const isStatus = (err: unknown, status: number) => err instanceof AtlasApiError && err.status === status;
@@ -324,7 +353,7 @@ export async function init(ctx: RunContext, args: ParsedArgs): Promise<number> {
     );
   }
   const handed: Record<string, Record<string, string>> = {};
-  const saveSecret = (target: { dir: string }, forEnv: InstanceEnv, fileName: string, entries: Record<string, string>, options: { force?: boolean; comment: string }) => {
+  const saveSecret = (target: { dir: string }, forEnv: InstanceEnv, fileName: string, entries: Record<string, string>, options: { force?: boolean; backup?: boolean; comment: string }) => {
     if (opts.noEnvFiles) handed[forEnv] = { ...handed[forEnv], ...entries };
     else writeSecretFile(target.dir, fileName, entries, options);
   };
@@ -336,7 +365,7 @@ export async function init(ctx: RunContext, args: ParsedArgs): Promise<number> {
 
   // --email omitted: ask on a terminal, otherwise carry on with none (announced below) or refuse in production.
   const tty = ttyOf(ctx);
-  if (!opts.emailGiven && tty.stdin && tty.stdout && !json && args.values.yes !== true) {
+  if (!opts.emailGiven && tty.stdin && tty.stdout && !json && !opts.dryRun && args.values.yes !== true) {
     const needing = opts.strategies.filter((x) => EMAIL_STRATEGIES.has(x)).map(snake);
     const answer = (
       await ctx.prompt.text(
@@ -361,7 +390,8 @@ export async function init(ctx: RunContext, args: ParsedArgs): Promise<number> {
 
   // The plan, then a confirmation unless --yes.
   log(`atlas init: ${opts.appName} (${env})`);
-  log(`  strategies: ${opts.strategies.length ? opts.strategies.join(', ') : '(instance defaults)'}`);
+  const wanted = [...opts.strategies, ...opts.oauthProviders.map((p) => `${p} (social)`)];
+  log(`  strategies: ${wanted.length ? wanted.join(', ') : '(instance defaults)'}`);
   log(
     `  email:      ${opts.email}${opts.email === 'managed' ? ` from ${opts.emailFrom}` : ''}${opts.emailProvider ? ` (your ${opts.emailProvider} account)` : ''}`,
   );
@@ -377,6 +407,24 @@ export async function init(ctx: RunContext, args: ParsedArgs): Promise<number> {
         : `  note:       the ${env} files go in ${layout.dir}, one folder per environment.`,
     );
   }
+  if (opts.dryRun) {
+    // Reads only: the platform key, when there is one, shows whether the app is found or would be created.
+    let appPlan = 'create it (a platform key is needed to check whether it exists)';
+    const previousRun = readManifest(ctx.env, opts.product);
+    try {
+      const listed = (await httpFor(ctx, platformAuth(ctx, args)).get<ListBody<AppRow>>('/v1/platform/apps')).data ?? [];
+      const found = findApp(listed, previousRun?.instances[env]?.instance_id, opts.appName, env);
+      appPlan = found ? `reuse ${found.id}` : 'create it';
+    } catch (err) {
+      if (!(err instanceof CliError)) throw err;
+    }
+    const files = opts.noEnvFiles ? [] : [secretFile, ...(opts.keyPreset !== 'all' ? [provisioningFile] : []), ...(opts.redirects.length ? [clientFile] : []), ...(opts.webhookUrl ? [webhookFile] : [])];
+    log(`  app:        ${appPlan}`);
+    for (const f of files) log(`  would write: ${f}${existsSync(f) ? ' (exists: kept unless --force, which backs it up first)' : ''}`);
+    log('Dry run: nothing was created or written.');
+    if (json) printJson(ctx.io, { dry_run: true, app: appPlan, strategies: opts.strategies, oauth_providers: opts.oauthProviders, files });
+    return 0;
+  }
   if (args.values.yes !== true) {
     const answer = (await ctx.prompt.text('Proceed? (y/N)')).trim().toLowerCase();
     if (answer !== 'y' && answer !== 'yes') throw new CliError('Aborted. Nothing was changed.');
@@ -387,7 +435,8 @@ export async function init(ctx: RunContext, args: ParsedArgs): Promise<number> {
 
   // --- 1. app + instance --------------------------------------------------
   const apps = (await plat.get<ListBody<AppRow>>('/v1/platform/apps')).data ?? [];
-  let app = apps.find((a) => a.name === opts.appName && a.environment === env);
+  const previous = readManifest(ctx.env, opts.product);
+  let app = findApp(apps, previous?.instances[env]?.instance_id, opts.appName, env);
   let created = false;
   // True only for the all-scope key that came with an app created in THIS run: that is the only key init ever revokes.
   let bootstrap = false;
@@ -406,6 +455,7 @@ export async function init(ctx: RunContext, args: ParsedArgs): Promise<number> {
     bootstrap = true;
     saveSecret(layout, env, layout.key, { ATLAS_SECRET_KEY: app.secret ?? '' }, {
       force: opts.force,
+        backup: opts.force,
       comment: `Atlas secret key for ${opts.appName} (${env}, ${app.id}). Server-side only. Use it in ${env} only.`,
     });
     log(`Created app ${app.id}. Secret key written to ${savedAt(secretFile)}.`);
@@ -440,7 +490,7 @@ export async function init(ctx: RunContext, args: ParsedArgs): Promise<number> {
   if (opts.withDev) {
     const devLayout = secretLayout(dir, 'development');
     const devFile = join(devLayout.dir, devLayout.key);
-    let dev = app.sibling_instance ?? apps.find((a) => a.name === opts.appName && a.environment === 'development');
+    let dev = app.sibling_instance ?? findApp(apps, previous?.instances.development?.instance_id, opts.appName, 'development');
     if (!dev) {
       checkFree(devFile, opts.force);
       dev = await plat.post<AppRow>('/v1/platform/apps', { name: opts.appName, environment: 'development', create_development_sibling: false });
@@ -448,6 +498,7 @@ export async function init(ctx: RunContext, args: ParsedArgs): Promise<number> {
     if (dev.secret) {
       saveSecret(devLayout, 'development', devLayout.key, { ATLAS_SECRET_KEY: dev.secret }, {
         force: opts.force,
+        backup: opts.force,
         comment: `Atlas secret key for ${opts.appName} (development, ${dev.id}). Server-side only. Use it in development only.`,
       });
       log(`Development instance ${dev.id}. Secret key written to ${savedAt(devFile)}.`);
@@ -467,7 +518,6 @@ export async function init(ctx: RunContext, args: ParsedArgs): Promise<number> {
   }
 
   const api = httpFor(ctx, { secretKey, apiUrl: platform.apiUrl });
-  const previous = readManifest(ctx.env, opts.product);
   const record: ProjectInstance = {
     ...(previous?.instances[env] ?? {}),
     instance_id: app.id,
@@ -544,13 +594,23 @@ export async function init(ctx: RunContext, args: ParsedArgs): Promise<number> {
   // Every requested method is switched on, even before the email sender is
   // ready: the instance accepts the write and simply does not offer a method
   // that needs email (it reports it under inactive_methods) until it can send.
-  if (opts.strategies.length) {
+  if (opts.strategies.length || opts.oauthProviders.length) {
     const current = (await api.get<InstanceRow>('/v1/instance')).auth_config_resolved?.strategies ?? {};
     const missing = opts.strategies.filter((s) => current[s] !== true);
-    if (missing.length) {
+    const haveProviders = Array.isArray(current.oauthProviders) ? (current.oauthProviders as string[]) : [];
+    const missingProviders = opts.oauthProviders.filter((p) => !haveProviders.includes(p));
+    if (missing.length || missingProviders.length) {
       try {
-        const res = await api.patch<InstanceRow>('/v1/instance', { auth_config: { strategies: Object.fromEntries(missing.map((s) => [s, true])) } });
-        log(`Turned on: ${missing.join(', ')}.`);
+        const res = await api.patch<InstanceRow>('/v1/instance', {
+          auth_config: {
+            strategies: {
+              ...Object.fromEntries(missing.map((s) => [s, true])),
+              ...(missingProviders.length ? { oauthProviders: [...haveProviders, ...missingProviders] } : {}),
+            },
+          },
+        });
+        log(`Turned on: ${[...missing, ...missingProviders].join(', ')}.`);
+        if (missingProviders.length) log(`Social providers also need their credentials: PUT /v1/oauth_providers/<id> (or oauth_providers in atlas.yaml).`);
         const inactive = (res?.inactive_methods ?? []).map((m) => m.method);
         if (inactive.length) {
           log(`Not offered to users yet (they need an email provider, and this instance cannot send email): ${inactive.join(', ')}. They become active once email can be sent. ${EMAIL_PROVIDER_FIX}`);
@@ -650,6 +710,7 @@ export async function init(ctx: RunContext, args: ParsedArgs): Promise<number> {
       if (c.client_secret) {
         saveSecret(layout, env, layout.client, { ATLAS_CLIENT_ID: c.client_id, ATLAS_CLIENT_SECRET: c.client_secret }, {
           force: opts.force,
+        backup: opts.force,
           comment: `OAuth client ${c.id} for ${opts.appName} (${env}). Server-side only.`,
         });
       }
@@ -678,6 +739,7 @@ export async function init(ctx: RunContext, args: ParsedArgs): Promise<number> {
       if (h.secret) {
         saveSecret(layout, env, layout.webhook, { ATLAS_WEBHOOK_SECRET: h.secret }, {
           force: opts.force,
+        backup: opts.force,
           comment: `Signing secret for webhook endpoint ${h.id} (${opts.webhookUrl}).`,
         });
       }

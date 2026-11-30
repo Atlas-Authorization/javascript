@@ -36,7 +36,7 @@ export * from './policy-bundle';
 // Verify machine and API-key tokens locally against the instance's published keys.
 export * from './credential-verify';
 export { createDelegationSigner, generateDelegationKeyPair } from './delegation-sign';
-export type { DelegationSigner, DelegationSignerOptions, DelegationReporter, SignDelegationInput, SignedDelegation, DelegationKeyAlg } from './delegation-sign';
+export type { DelegationSigner, DelegationSignerOptions, DelegationReporter, SignDelegationInput, SignedDelegation, DelegationKeyAlg, DelegationReportEntry } from './delegation-sign';
 
 // OIDC Back-Channel Logout: verify the logout_token Atlas POSTs to your app.
 export {

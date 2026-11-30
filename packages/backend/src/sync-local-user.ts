@@ -54,6 +54,8 @@ export interface SyncLocalUserOptions<Row> {
    * `PATCH /v1/users/{sub}` with retry), so the next session token carries it and no follow-up call is needed in
    * your app. Runs after the row is found, linked or created, and only while the token's `external_id` differs.
    * Needs `localIdOf`, and `atlas` (default: a client built from `ATLAS_SECRET_KEY` / `ATLAS_API_URL`).
+   * The key needs `users:write`, which the app-runtime preset does not hold: pass `atlas` built from a separate key
+   * scoped to `users:write`, or set `external_id` at import instead.
    */
   writeExternalId?: boolean;
   /** Your row's id, as a string: what `writeExternalId` writes. */

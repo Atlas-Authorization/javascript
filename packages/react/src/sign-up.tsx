@@ -87,6 +87,8 @@ function SignUpFlow(props: FlowProps) {
     afterUrl: props.afterUrl,
     onSignedIn: props.onSignedIn,
     exchange: props.exchange,
+    onExchangeError: props.onExchangeError,
+    signOutOnRefuse: props.signOutOnRefuse,
     afterSignIn,
     signInCaptcha: false,
     holdExistingAccountNotice: true,

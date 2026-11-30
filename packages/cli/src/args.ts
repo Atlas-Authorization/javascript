@@ -39,6 +39,9 @@ const OPTIONS = {
   scopes: { type: 'string' },
   owner: { type: 'string' },
   'expires-at': { type: 'string' },
+  // keys create: a lifetime (1h, 7d) instead of a date; --platform mints through the platform key.
+  expires: { type: 'string' },
+  platform: { type: 'boolean' },
   'allowed-ips': { type: 'string' },
   out: { type: 'string' },
   // users create.

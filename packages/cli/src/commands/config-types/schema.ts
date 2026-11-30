@@ -7,9 +7,14 @@ const REQUIRES: Schema = { description: 'Variable names that must be set (enviro
 
 const keys = (known: readonly string[]): Schema => ({ type: 'object', properties: { ...Object.fromEntries(known.map((k) => [k, {}])), requires: REQUIRES }, additionalProperties: false });
 
+/** Top-level keys of atlas.yaml that only the CLI reads: they are never sent to the API. */
+export const CLIENT_ONLY_KEYS: Record<string, Schema> = {
+  verifier: { type: 'string', enum: ['api', 'local'], description: "How the app verifies tokens: 'api' = by calling POST /v1/tokens/verify (atlas golive then skips the issuer and key-set variable checks); 'local' (default) = against the key set." },
+};
+
 /** A JSON Schema (draft 2020-12) for atlas.yaml / atlas.json, one section per registered resource type. */
 export function configJsonSchema(specs: readonly ResourceSpec[]): Schema {
-  const properties: Record<string, Schema> = {};
+  const properties: Record<string, Schema> = { ...CLIENT_ONLY_KEYS };
   for (const s of specs) {
     if (s.kind === 'collection') {
       const entries: Schema = { type: 'array', items: keys(s.fileKeys) };

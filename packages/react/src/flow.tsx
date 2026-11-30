@@ -48,7 +48,7 @@ import {
 } from '@atlasauth/js';
 import { useAtlas } from './AtlasProvider';
 import { useAllowedMethods, useMethodFilterToken } from './allowed-methods';
-import { runSignedIn as runSignedInHooks, type SignedInContext } from './signed-in';
+import { runSignedIn as runSignedInHooks, type ExchangeError, type SignedInContext } from './signed-in';
 import {
   FapiClient,
   advance,
@@ -106,6 +106,17 @@ export interface FlowProps {
    * `createSessionExchange` from `@atlasauth/nextjs/server`.
    */
   exchange?: string;
+  /**
+   * Called when `exchange` is refused (any non-2xx answer) with the answer's `status`, its `code`
+   * and `message` when the JSON body has them, and the parsed `body`. The panel shows that `message`
+   * (instead of a generic error) and stays on the page.
+   */
+  onExchangeError?: (error: ExchangeError) => void;
+  /**
+   * Sign the Atlas session out when `exchange` is refused, so `useAuth().isSignedIn` becomes false and
+   * your app and Atlas agree the person is not signed in. Default `true`; pass `false` to keep the session.
+   */
+  signOutOnRefuse?: boolean;
   /**
    * Offer only these sign-in methods: `password`, `email_code`, `email_link`, `phone_code`, `passkey`,
    * `oauth_<provider>` (`oauth_google`), a family (`oauth`, `enterprise_sso`). It narrows what the instance has on,
@@ -960,6 +971,8 @@ export function useFlow({
   afterUrl,
   onSignedIn,
   exchange,
+  onExchangeError,
+  signOutOnRefuse = true,
   afterSignIn,
   signInCaptcha = true,
   holdExistingAccountNotice = false,
@@ -971,6 +984,10 @@ export function useFlow({
   onSignedIn?: FlowProps['onSignedIn'];
   /** See {@link FlowProps.exchange}. */
   exchange?: string;
+  /** See {@link FlowProps.onExchangeError}. */
+  onExchangeError?: FlowProps['onExchangeError'];
+  /** See {@link FlowProps.signOutOnRefuse}. */
+  signOutOnRefuse?: boolean;
   /** Wait for `continueAfterExistingAccount` (see `pendingExistingAccountNotice`). `<SignUp>` draws the notice. */
   holdExistingAccountNotice?: boolean;
   /**
@@ -990,7 +1007,7 @@ export function useFlow({
    */
   signInCaptcha?: boolean;
 } = {}) {
-  const { publishableKey, frontendApi, locale, reload, pendingAttempt, instanceSettings, broadcastSessionChange, getToken } = useAtlas();
+  const { publishableKey, frontendApi, locale, reload, pendingAttempt, instanceSettings, broadcastSessionChange, getToken, signOut } = useAtlas();
   const t = useText();
   const allowedMethods = useAllowedMethods();
   const methodFilterToken = useMethodFilterToken();
@@ -998,6 +1015,8 @@ export function useFlow({
   getTokenRef.current = getToken;
   const onSignedInRef = useRef(onSignedIn);
   onSignedInRef.current = onSignedIn;
+  const onExchangeErrorRef = useRef(onExchangeError);
+  onExchangeErrorRef.current = onExchangeError;
   // Seeded from a redirect that came back mid-flow (e.g. OAuth needing a second
   // factor), so the user resumes at the demanded step instead of starting over.
   const [state, setState] = useState<FlowState>(() => flowFromPending(pendingAttempt));
@@ -1057,6 +1076,26 @@ export function useFlow({
     [exchange],
   );
 
+  /** A failed hook: show the server's message, tell the app, and (default) end the Atlas session the app refused. */
+  const hookFailed = useCallback(
+    async (hook: { exchangeError?: ExchangeError }) => {
+      const e = hook.exchangeError;
+      setState((cur) => ({
+        ...cur,
+        busy: false,
+        errors: [{ code: e?.code ?? 'SIGNED_IN_HOOK_FAILED', message: e?.message ?? t('error.generic') }],
+      }));
+      if (!e) return;
+      try {
+        onExchangeErrorRef.current?.(e);
+      } catch {
+        // an app callback that throws must not block the sign-out
+      }
+      if (signOutOnRefuse) await signOut().catch(() => undefined);
+    },
+    [signOut, signOutOnRefuse, t],
+  );
+
   // Apply a driver result to the UI, and — on completion — exchange the one-time
   // ticket (§7.1) for cookies over a same-origin request (FAPI is cross-origin
   // to the app and cannot set the cookie on the completion response itself),
@@ -1112,15 +1151,11 @@ export function useFlow({
       // Await the app's own session exchange before navigating (pending state = busy).
       const hook = await runSignedIn();
       if (hooked) {
-        const stays = hook.failed || !(hook.url ?? afterUrlTarget(afterUrl) ?? journeyUrl);
-        if (stays) {
-          setState((cur) => ({
-            ...cur,
-            busy: false,
-            errors: hook.failed ? [{ code: 'SIGNED_IN_HOOK_FAILED', message: t('error.generic') }] : cur.errors,
-          }));
+        if (hook.failed) {
+          await hookFailed(hook);
+          return;
         }
-        if (hook.failed) return;
+        if (!(hook.url ?? afterUrlTarget(afterUrl) ?? journeyUrl)) setState((cur) => ({ ...cur, busy: false }));
       }
       if (afterSignIn && (await afterSignIn(client))) return;
       if (journeyUrl && typeof window !== 'undefined') {
@@ -1130,7 +1165,7 @@ export function useFlow({
       // §10.2 send the user on once signed-in — no-op when afterUrl is unset.
       navigateAfterComplete(hook.url ?? afterUrl);
     },
-    [afterSignIn, afterUrl, broadcastSessionChange, client, exchange, holdExistingAccountNotice, reload, runSignedIn, t],
+    [afterSignIn, afterUrl, broadcastSessionChange, client, exchange, holdExistingAccountNotice, hookFailed, reload, runSignedIn, t],
   );
 
   const submit = useCallback(
@@ -1275,7 +1310,7 @@ export function useFlow({
         }
         const hook = await runSignedIn();
         if (hook.failed) {
-          setState((current) => ({ ...current, busy: false, errors: [{ code: 'SIGNED_IN_HOOK_FAILED', message: t('error.generic') }] }));
+          await hookFailed(hook);
           return;
         }
         if (hooked) setState((current) => ({ ...current, busy: false }));
@@ -1290,7 +1325,7 @@ export function useFlow({
     }, 2_000);
 
     return () => clearInterval(timer);
-  }, [afterUrl, client, exchange, reload, runSignedIn, state, t]);
+  }, [afterUrl, client, exchange, hookFailed, reload, runSignedIn, state, t]);
 
   /** "I've saved my codes": forget the recovery codes and finish the sign-in. */
   const saveRecoveryCodes = useCallback(() => {
@@ -2162,12 +2197,15 @@ export function SocialSignInButtons({
  * instance (who gets the same answer as a wrong password) always has a way in.
  */
 export function SignUpPrompt({ signUpUrl, afterUrl }: { signUpUrl?: string | null; afterUrl?: string }) {
-  const { frontendApi } = useAtlas();
+  const { frontendApi, environment } = useAtlas();
   const t = useText();
   const footerClass = useClass('footerAction', 'atlas-footer');
+  // An invitation-only instance has no public sign-up page to link to; an explicit signUpUrl still wins.
+  const restricted = (environment as { sign_up_mode?: string } | null)?.sign_up_mode === 'restricted';
   const href = useMemo(() => {
     if (signUpUrl === null) return null;
     if (signUpUrl) return signUpUrl;
+    if (restricted) return null;
     try {
       const redirectUrl = afterUrl ?? (typeof window !== 'undefined' ? window.location.href : undefined);
       // A same-origin or path-mounted Frontend API ('', '/atlas', 'https://app.example.com/__atlas'): the hosted page
@@ -2183,7 +2221,7 @@ export function SignUpPrompt({ signUpUrl, afterUrl }: { signUpUrl?: string | nul
     } catch {
       return null;
     }
-  }, [afterUrl, frontendApi, signUpUrl]);
+  }, [afterUrl, frontendApi, signUpUrl, restricted]);
   if (!href) return null;
   return (
     <p className={footerClass} data-atlas-sign-up-prompt="">

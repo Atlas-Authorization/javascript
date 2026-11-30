@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateKeyPairSync, verify as cryptoVerify } from 'node:crypto';
@@ -1064,4 +1064,60 @@ describe('atlas doctor', () => {
     state.findings = [];
   });
 
+});
+
+describe('atlas init: dry run, case-insensitive lookup, social providers, forced backups', () => {
+  const BASE = ['init', '--product', 'acme', '--allow-no-email', '--yes'];
+
+  it('--dry-run makes no remote write and writes no file', async () => {
+    const io = captureIO();
+    expect(await run([...BASE, '--strategies', 'password,google', '--dry-run'], ctxWith(io))).toBe(0);
+    expect(state.writes).toEqual([]);
+    expect(existsSync(join(home, 'acme'))).toBe(false);
+    expect(io.stdout()).toContain('Dry run: nothing was created or written.');
+    expect(io.stdout()).toContain('google (social)');
+  });
+
+  it('writes social providers to strategies.oauthProviders, never an oauthGoogle key', async () => {
+    expect(await run([...BASE, '--strategies', 'oauth_google,oauthGoogle,password'], ctxWith(captureIO()))).toBe(0);
+    const patch = state.writes.find((w) => w.method === 'PATCH' && w.path === '/v1/instance')?.body as { auth_config: { strategies: Record<string, unknown> } };
+    expect(patch.auth_config.strategies.oauthProviders).toEqual(['google']);
+    expect(patch.auth_config.strategies).not.toHaveProperty('oauthGoogle');
+  });
+
+  it('finds the app regardless of name case and creates no second app', async () => {
+    state.apps.push({ id: 'ins_1', name: 'Acme', environment: 'production', publishable_key: 'pk_test_1', frontend_api_host: null });
+    const dir = join(home, 'acme', 'production');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(join(dir, 'atlas.env'), `ATLAS_SECRET_KEY=${SK}\n`, { mode: 0o600 });
+    expect(await run(BASE, ctxWith(captureIO()))).toBe(0);
+    expect(state.writes.filter((w) => w.path === '/v1/platform/apps')).toEqual([]);
+    expect(readFileSync(join(dir, 'atlas.env'), 'utf8')).toContain(`ATLAS_SECRET_KEY=${SK}`);
+  });
+
+  it('prefers the app id in the local manifest over the name', async () => {
+    state.apps.push({ id: 'ins_other', name: 'acme', environment: 'production', publishable_key: 'pk_x', frontend_api_host: null });
+    state.apps.push({ id: 'ins_1', name: 'Renamed', environment: 'production', publishable_key: 'pk_test_1', frontend_api_host: null });
+    const dir = join(home, 'acme');
+    mkdirSync(join(dir, 'production'), { recursive: true, mode: 0o700 });
+    writeFileSync(join(dir, 'production', 'atlas.env'), `ATLAS_SECRET_KEY=${SK}\n`, { mode: 0o600 });
+    writeFileSync(join(dir, 'atlas.json'), JSON.stringify({ product: 'acme', api_url: 'https://api.atlas.test', instances: { production: { instance_id: 'ins_1', environment: 'production', publishable_key: 'pk_test_1', frontend_api_host: null, issuer: null, discovery_url: null, jwks_uri: null, secret_file: join(dir, 'production', 'atlas.env') } } }));
+    const io = captureIO();
+    expect(await run(BASE, ctxWith(io))).toBe(0);
+    expect(io.stdout()).toContain('Found app ins_1.');
+  });
+
+  it('refuses to overwrite an existing env file without --force, and --force keeps a backup', async () => {
+    const dir = join(home, 'acme', 'production');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(join(dir, 'atlas.env'), 'ATLAS_SECRET_KEY=sk_test_old_key_value_000000\n', { mode: 0o600 });
+    expect(await run(BASE, ctxWith(captureIO()))).not.toBe(0);
+    expect(readFileSync(join(dir, 'atlas.env'), 'utf8')).toContain('sk_test_old_key_value_000000');
+    expect(state.writes.filter((w) => w.path === '/v1/platform/apps')).toEqual([]);
+    expect(await run([...BASE, '--force'], ctxWith(captureIO()))).toBe(0);
+    const backups = readdirSync(dir).filter((f) => f.startsWith('atlas.env.bak-'));
+    expect(backups).toHaveLength(1);
+    expect(readFileSync(join(dir, backups[0]!), 'utf8')).toContain('sk_test_old_key_value_000000');
+    expect(readFileSync(join(dir, 'atlas.env'), 'utf8')).toContain(`ATLAS_SECRET_KEY=${SK}`);
+  });
 });

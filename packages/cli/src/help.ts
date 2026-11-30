@@ -505,7 +505,8 @@ owner turned on cli_handoff (you must have signed in to that app once). The toke
 Usage:
   atlas keys whoami                         What the current key is and can do
   atlas keys list                           Every credential on the instance
-  atlas keys create (--scopes "<scopes>" | --preset app-runtime|web-app|provisioning|operator|end-user-pools|oauth-apps|integrations) [--name n] [--env-var <NAME>] [--owner o] [--expires-at <ISO>] [--allowed-ips <cidr,…>] [--out <file>]
+  atlas keys create (--scopes "<scopes>" | --preset app-runtime|web-app|provisioning|operator|end-user-pools|oauth-apps|integrations) [--name n] [--env-var <NAME>] [--owner o] [--expires-at <ISO> | --expires <1h|7d>] [--allowed-ips <cidr,…>] [--out <file>]
+  atlas keys create --platform --app <ins_…> (--scopes "<scopes>" | --preset <name>) [--expires 1h] [--out <file>]   Scopes your key lacks: mints through the platform key (ATLAS_PLATFORM_KEY), short-lived
   atlas keys rotate <id> [--preset app-runtime|web-app|provisioning|operator|end-user-pools|oauth-apps|integrations] [--overlap <dur, e.g. 72h or seconds>] [--out <file>] [--env-var <NAME>]   --preset narrows an all-scope key; the old key keeps working for the overlap
   atlas keys data status|enable|rotate|rewrap|check|shred   Customer-managed data key (shred needs the instance id typed or --confirm)
   atlas keys op list|rotate                           OpenID provider signing keys
@@ -901,15 +902,16 @@ Usage:
              [--backchannel <url>]
              [--with-dev] [--no-env-files --json]
              [--key-preset app-runtime|all[,operator][,end-user-pools][,oauth-apps]] [--allow-no-email]
-             [--yes] [--force] [--rotate-secret] [--json]
-  atlas init --next [--mount /atlas] [--dir <app-root>] [--force]
+             [--yes] [--force] [--rotate-secret] [--json] [--dry-run]
+  atlas init --next [--mount /atlas] [--dir <app-root>] [--force] [--dry-run]
   atlas init nextjs-local-users [--dir <app>]    (a starter that keeps your own user table in step; runs create-atlas-app)
 
 Needs a platform key (ATLAS_PLATFORM_KEY, or a psk_ profile from atlas login).
-Finds the app by name and environment, or creates it, then sets strategies, the
+Finds the app by the id in the local manifest, else by name (any case) and environment, or creates it, then sets strategies, the
 email sender, the custom domain (auth.<domain> unless --auth-host; prints the
 CNAME), a first-party OAuth client and a webhook. Re-running only fills what is
-missing. --backchannel <url> sets the client's back-channel logout URI (your
+missing. --dry-run prints the plan and writes nothing, remotely or locally. An existing key file is
+never overwritten without --force, which first saves <file>.bak-<timestamp>. --backchannel <url> sets the client's back-channel logout URI (your
 route that ends the app session when Atlas ends one; @atlasauth/backend has
 ready-made handlers).
 
@@ -1035,6 +1037,9 @@ been minted and which host redeems it.
 golive also lists platform-owned secret keys unused for 14 days or more and asks whether to
 revoke them. --revoke-unused-platform-keys revokes without asking; with --yes, --json or --dry-run
 it only lists.
+
+verifier: api in atlas.yaml (or the --config file) says the app checks tokens with POST /v1/tokens/verify:
+golive then skips the stale ATLAS_ISSUER / key-set variable warning.
 
 When verifying the domain would move the issuer, golive prints both issuers and
 the previousIssuers value to add to your verifiers, then stops unless --yes.

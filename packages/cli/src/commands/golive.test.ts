@@ -188,6 +188,23 @@ describe('atlas golive', () => {
       expect(io.stdout()).toContain('atlas env --product <product> --format dotenv');
     });
 
+    it('skips the stale-env warning when atlas.yaml declares verifier: api', async () => {
+      const { make } = setup(moved());
+      const io = captureIO();
+      const ctx = { ...make(io), readFile: (f: string) => { if (f === 'atlas.yaml') return 'verifier: api\n'; throw new Error('ENOENT'); } };
+      expect(await run(['golive', '--origin', 'https://app.example.com', '--yes'], ctx)).toBe(0);
+      expect(io.stdout()).not.toContain('env_values_stale');
+      expect(io.stdout()).toContain('verifier is api');
+    });
+
+    it('--config <file> with verifier: api does the same', async () => {
+      const { make } = setup(moved());
+      const io = captureIO();
+      const ctx = { ...make(io), readFile: (f: string) => (f === 'my.yaml' ? 'verifier: api\n' : '') };
+      expect(await run(['golive', '--origin', 'https://app.example.com', '--yes', '--config', 'my.yaml'], ctx)).toBe(0);
+      expect(io.stdout()).not.toContain('env_values_stale');
+    });
+
     it('--dry-run prints the pair and writes nothing, without --yes', async () => {
       const { calls, make } = setup(moved());
       const io = captureIO();

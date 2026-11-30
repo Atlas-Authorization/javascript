@@ -1,5 +1,11 @@
 # @atlasauth/backend changelog
 
+## 0.72.0
+
+- Mount handlers: `trustProxy: 'cloudflare'` uses `CF-Connecting-IP` when the connecting peer is a Cloudflare address.
+- `createDelegationSigner().sign({ reason })` and `delegationSigningKeys.report({ tokens: [{ token, reason }] })`: the per-call reason reaches the user's audit trail.
+- `syncLocalUser` docs: `writeExternalId` needs a key with `users:write`.
+
 ## 0.71.0
 
 - Resource servers take `open_clients_offline_access`: clients that registered openly can be granted `offline_access` and a refresh token bound to that API.

@@ -39,7 +39,7 @@ import {
   validateAgainstLimits,
   type PreflightReport,
 } from './config-rollout';
-import { configJsonSchema } from './config-types/schema';
+import { CLIENT_ONLY_KEYS, configJsonSchema } from './config-types/schema';
 import { BRANDING_KEY_TREE, type KeyTree } from './config-types/branding-keys';
 import { EMAIL_PROVIDER_FIX, envApiUrl, resolveAuth } from './shared';
 import { configHistory } from './config-history';
@@ -2861,13 +2861,13 @@ async function resolveSource(ctx: RunContext, args: ParsedArgs): Promise<ConfigS
     throw new CliError(`${path} must be an object keyed by resource type (${configTypes().join(', ')}).`);
   }
   const known = new Set(configTypes());
-  const unknown = Object.keys(doc).filter((k) => !known.has(k));
+  const unknown = Object.keys(doc).filter((k) => !known.has(k) && !(k in CLIENT_ONLY_KEYS));
   if (unknown.length) {
     const hints = unknown.flatMap((k) => misplacedKeyHint(k));
     throw new CliError(`${path}: unknown resource type(s) ${unknown.join(', ')}. Known: ${configTypes().join(', ')}.${hints.length ? `\n${hints.join('\n')}` : ''}`);
   }
   const dir = mkdtempSync(join(tmpdir(), 'atlas-apply-'));
-  for (const [type, value] of Object.entries(doc)) writeFileSync(join(dir, `${type}.json`), serialize(value, 'json'));
+  for (const [type, value] of Object.entries(doc)) if (!(type in CLIENT_ONLY_KEYS)) writeFileSync(join(dir, `${type}.json`), serialize(value, 'json'));
   return { dir, label: path, baseDir: dirname(resolve(path)), format: 'json', env, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 

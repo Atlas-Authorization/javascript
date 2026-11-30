@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { CliError } from './errors';
@@ -78,7 +78,7 @@ export function writeSecretFile(
   dir: string,
   fileName: string,
   entries: Record<string, string>,
-  opts: { force?: boolean; comment?: string } = {},
+  opts: { force?: boolean; backup?: boolean; comment?: string } = {},
 ): { path: string; written: boolean } {
   if (fileName.includes('/') || fileName.includes('\\') || fileName.startsWith('.')) {
     throw new CliError(`Refusing to write a secret file named '${fileName}'.`);
@@ -98,6 +98,12 @@ export function writeSecretFile(
         `${path} already exists and holds a different secret. Nothing was overwritten. Move it aside, or re-run with --force to replace it.`,
       );
     }
+  }
+  // A forced replace keeps the old file next to it, timestamped, so the only copy of a working secret is never lost.
+  if (opts.backup && existsSync(path)) {
+    const backup = `${path}.bak-${new Date().toISOString().replace(/[-:.]/g, '')}`;
+    copyFileSync(path, backup);
+    chmodSync(backup, 0o600);
   }
   // Write THEN chmod: `mode` is masked by umask and ignored for an existing file.
   writeFileSync(path, content, { mode: 0o600 });

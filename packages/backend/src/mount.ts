@@ -47,6 +47,13 @@ export interface AtlasMountOptions {
    */
   trustedProxyHops?: number;
   /**
+   * `'cloudflare'`: when the connecting peer (the rightmost `X-Forwarded-For` entry,
+   * appended by your own proxy) is inside Cloudflare's published IP ranges, the client IP
+   * is `CF-Connecting-IP`. From any other peer that header is ignored (a browser can forge it).
+   * Ignored when `clientIp` is given. Default: off.
+   */
+  trustProxy?: 'cloudflare';
+  /**
    * Which request cookies reach Atlas, replacing the default: `__session`,
    * `__client` and `__atlas_*` (and `__session_<suffix>` / `__client_<suffix>` of your instance with cookie
    * isolation on). Your app's own cookies stay on your side.
@@ -158,6 +165,54 @@ function normaliseIp(raw: string | undefined): string | undefined {
   }
 }
 
+// Source: https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6
+// shortcut: copied by hand, refresh when Cloudflare changes its ranges.
+const CLOUDFLARE_RANGES = [
+  '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18', '108.162.192.0/18', '190.93.240.0/20',
+  '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13', '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+  '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32', '2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32',
+];
+
+/** An IP as a bigint plus its family, or undefined (input is already validated by normaliseIp). */
+function ipToBig(ip: string): { v6: boolean; n: bigint } | undefined {
+  if (!ip.includes(':')) {
+    const o = ip.split('.').map(Number);
+    return o.length === 4 ? { v6: false, n: o.reduce((a, b) => (a << 8n) | BigInt(b), 0n) } : undefined;
+  }
+  let head = ip;
+  let tail = '';
+  if (ip.includes('::')) [head, tail] = ip.split('::') as [string, string];
+  const groups = (part: string): string[] => {
+    const g = part ? part.split(':') : [];
+    const last = g[g.length - 1];
+    if (last?.includes('.')) {
+      const o = last.split('.').map(Number);
+      g.splice(g.length - 1, 1, ((o[0]! << 8) | o[1]!).toString(16), ((o[2]! << 8) | o[3]!).toString(16));
+    }
+    return g;
+  };
+  const h = groups(head);
+  const t = ip.includes('::') ? groups(tail) : [];
+  const all = ip.includes('::') ? [...h, ...Array<string>(8 - h.length - t.length).fill('0'), ...t] : h;
+  if (all.length !== 8) return undefined;
+  return { v6: true, n: all.reduce((a, g) => (a << 16n) | BigInt(parseInt(g, 16)), 0n) };
+}
+
+const CLOUDFLARE_PARSED = CLOUDFLARE_RANGES.map((cidr) => {
+  const [ip, bits] = cidr.split('/') as [string, string];
+  return { ...ipToBig(ip)!, bits: Number(bits) };
+});
+
+function isCloudflareIp(ip: string): boolean {
+  const x = ipToBig(ip);
+  if (!x) return false;
+  return CLOUDFLARE_PARSED.some((r) => {
+    if (r.v6 !== x.v6) return false;
+    const shift = BigInt((r.v6 ? 128 : 32) - r.bits);
+    return x.n >> shift === r.n >> shift;
+  });
+}
+
 /**
  * The client IP: `options.clientIp(request)` when given, else the
  * `X-Forwarded-For` entry `trustedProxyHops` from the right. The browser can
@@ -166,8 +221,13 @@ function normaliseIp(raw: string | undefined): string | undefined {
 function clientIp(request: Request, options: AtlasMountOptions): string | undefined {
   if (options.clientIp) return normaliseIp(options.clientIp(request));
   const hops = options.trustedProxyHops ?? 1;
-  if (hops <= 0) return undefined;
   const entries = request.headers.get('x-forwarded-for')?.split(',') ?? [];
+  if (options.trustProxy === 'cloudflare') {
+    const peer = normaliseIp(entries[entries.length - 1]);
+    const cf = peer && isCloudflareIp(peer) ? normaliseIp(request.headers.get('cf-connecting-ip') ?? undefined) : undefined;
+    if (cf) return cf;
+  }
+  if (hops <= 0) return undefined;
   return entries.length < hops ? undefined : normaliseIp(entries[entries.length - hops]);
 }
 

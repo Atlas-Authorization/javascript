@@ -93,6 +93,17 @@ describe('runSignedIn', () => {
     expect(out.failed).toBe(true);
     expect(reached).toBe(false);
   });
+  it('a refused exchange reports the status, the code and the message of the server body', async () => {
+    const refuse = (async () => new Response(JSON.stringify({ code: 'google_required', message: 'Sign in with Google.' }), { status: 422 })) as unknown as typeof fetch;
+    const out = await runSignedIn({ exchange: '/x', getToken, fetchImpl: refuse });
+    expect(out.failed).toBe(true);
+    expect(out.exchangeError).toEqual({ status: 422, code: 'google_required', message: 'Sign in with Google.', body: { code: 'google_required', message: 'Sign in with Google.' } });
+  });
+  it('a refused exchange with a text or empty body still reports the status', async () => {
+    const text = (async () => new Response('nope', { status: 403 })) as unknown as typeof fetch;
+    expect((await runSignedIn({ exchange: '/x', getToken, fetchImpl: text })).exchangeError).toEqual({ status: 403, code: undefined, message: undefined, body: 'nope' });
+    expect((await runSignedIn({ exchange: '/x', getToken, fetchImpl: answer(500) })).exchangeError?.status).toBe(500);
+  });
   it('a throwing onSignedIn fails; a blank string keeps afterUrl', async () => {
     expect((await runSignedIn({ getToken, onSignedIn: async () => { throw new Error('x'); } })).failed).toBe(true);
     expect(await runSignedIn({ getToken, onSignedIn: async () => '  ' })).toEqual({ failed: false, url: undefined });
@@ -118,5 +129,27 @@ describe('parseAllowedMethods', () => {
     );
     expect(out).toContain('data-atlas-provider="github"');
     expect(out).not.toContain('data-atlas-provider="discord"');
+  });
+});
+
+describe('<SignIn> sign-up link and sign_up_mode', () => {
+  const render = (env: Record<string, unknown>, signUpUrl?: string | null) =>
+    renderToString(
+      createElement(AtlasProvider, {
+        publishableKey: 'pk_test_x',
+        frontendApi: 'https://fapi.example',
+        initialState: { appearance, environment: env },
+        children: createElement<FlowProps>(SignIn, signUpUrl === undefined ? {} : { signUpUrl }),
+      }),
+    );
+  it('links the hosted sign-up page on a public instance', () => {
+    expect(render({ ...environment, sign_up_mode: 'public' })).toContain('data-atlas-sign-up-prompt');
+  });
+  it('hides it on an invitation-only instance unless the app names a sign-up page', () => {
+    expect(render({ ...environment, sign_up_mode: 'restricted' })).not.toContain('data-atlas-sign-up-prompt');
+    expect(render({ ...environment, sign_up_mode: 'restricted' }, 'https://app.example.com/join')).toContain('https://app.example.com/join');
+  });
+  it('signUpUrl={null} hides it everywhere', () => {
+    expect(render({ ...environment, sign_up_mode: 'public' }, null)).not.toContain('data-atlas-sign-up-prompt');
   });
 });

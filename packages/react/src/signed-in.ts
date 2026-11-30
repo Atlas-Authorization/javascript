@@ -9,6 +9,42 @@ export interface SignedInContext {
   userId: string;
 }
 
+/** A refused `exchange`: the app's route answered something other than 2xx. */
+export interface ExchangeError {
+  status: number;
+  /** The body's `code` (or `error`, or `errors[0].code`) when it has one. */
+  code?: string;
+  /** The body's `message` (or `error_description`, `error`, `errors[0].message`) when it has one. */
+  message?: string;
+  /** The parsed JSON body, else the raw text, else null. */
+  body: unknown;
+}
+
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined);
+
+/** Read a refused exchange response: status, the server's code and message, the parsed body. */
+export async function readExchangeError(res: Response): Promise<ExchangeError> {
+  let body: unknown = null;
+  try {
+    const text = await res.text();
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = text || null;
+    }
+  } catch {
+    // an unreadable body still reports the status
+  }
+  const o = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+  const first = Array.isArray(o.errors) && o.errors[0] && typeof o.errors[0] === 'object' ? (o.errors[0] as Record<string, unknown>) : {};
+  return {
+    status: res.status,
+    code: str(o.code) ?? str(first.code) ?? str(o.error),
+    message: str(o.message) ?? str(first.message) ?? str(o.error_description) ?? str(o.error),
+    body,
+  };
+}
+
 /** The `sid` and `sub` of a session token, for the `onSignedIn` context only (never trusted for a decision). */
 export function tokenIds(jwt: string | null): { sid: string; sub: string } {
   try {
@@ -31,7 +67,7 @@ export async function runSignedIn(opts: {
   onSignedIn?: (ctx: SignedInContext) => Promise<string | void>;
   getToken: (options?: GetTokenOptions) => Promise<string | null>;
   fetchImpl?: typeof fetch;
-}): Promise<{ failed: boolean; url?: string }> {
+}): Promise<{ failed: boolean; url?: string; exchangeError?: ExchangeError }> {
   if (!opts.onSignedIn && !opts.exchange) return { failed: false };
   const jwt = await opts.getToken();
   const ids = tokenIds(jwt);
@@ -43,7 +79,7 @@ export async function runSignedIn(opts: {
         headers: { 'content-type': 'application/json', ...(jwt ? { authorization: `Bearer ${jwt}` } : {}) },
         body: JSON.stringify({ token: jwt }),
       });
-      if (!res.ok) throw new Error(`exchange answered ${res.status}`);
+      if (!res.ok) return { failed: true, exchangeError: await readExchangeError(res) };
     }
     const out = opts.onSignedIn ? await opts.onSignedIn({ getToken: opts.getToken, sessionId: ids.sid, userId: ids.sub }) : undefined;
     return { failed: false, url: typeof out === 'string' && out.trim() ? out : undefined };

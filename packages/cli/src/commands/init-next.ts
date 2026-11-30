@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { str, type ParsedArgs } from '../args';
 import type { RunContext } from '../context';
@@ -8,7 +8,7 @@ import { CliError } from '../errors';
 /**
  * `atlas init --next --mount <path>`: the files a Next.js App Router app needs for
  * a path mount. Offline: nothing here needs a key. An existing file is refused
- * unless `--force`, before anything is written.
+ * unless `--force`, before anything is written; an existing .env.example only gets the Atlas variables it lacks appended. `--dry-run` writes nothing.
  */
 
 const SEGMENT = /^[a-z0-9-~][a-z0-9_~.-]*$/;
@@ -105,17 +105,52 @@ export function scaffoldNext(ctx: RunContext, args: ParsedArgs): string[] {
     [join(app, '.well-known', 'atlas-verify', '[token]', 'route.ts')]: VERIFY_ROUTE,
     '.env.example': ENV_EXAMPLE,
   };
-  const taken = Object.keys(files).filter((f) => existsSync(join(root, f)));
-  if (taken.length && args.values.force !== true) {
+  const force = args.values.force === true;
+  const dryRun = args.values['dry-run'] === true;
+  // Decide every file first, write after: a refusal leaves nothing half-written.
+  const plan: Array<{ file: string; content: string; verb: string }> = [];
+  const taken: string[] = [];
+  for (const [file, content] of Object.entries(files)) {
+    const path = join(root, file);
+    if (!existsSync(path)) {
+      plan.push({ file, content, verb: 'Wrote' });
+      continue;
+    }
+    const current = readFileSync(path, 'utf8');
+    if (current === content) continue;
+    if (file === '.env.example' && !force) {
+      const extra = missingEnvLines(current, content);
+      if (extra.length) plan.push({ file, content: `${current}${current.endsWith('\n') || !current ? '' : '\n'}\n# Atlas\n${extra.join('\n')}\n`, verb: 'Appended to' });
+    } else if (force) {
+      plan.push({ file, content, verb: 'Wrote' });
+    } else {
+      taken.push(file);
+    }
+  }
+  if (taken.length) {
     throw new CliError(`Already there: ${taken.join(', ')}. Nothing was written. Move them aside, or re-run with --force.`);
   }
-  for (const [file, content] of Object.entries(files)) {
+  for (const { file, content, verb } of plan) {
+    if (dryRun) {
+      ctx.io.out(`Would ${verb === 'Wrote' ? 'write' : 'append to'} ${file}`);
+      continue;
+    }
     mkdirSync(dirname(join(root, file)), { recursive: true });
     writeFileSync(join(root, file), content);
-    ctx.io.out(`Wrote ${file}`);
+    ctx.io.out(`${verb} ${file}`);
   }
+  if (dryRun) ctx.io.out('Dry run: nothing was written.');
   ctx.io.out(`Next: run 'atlas setup-guide' for the calls that claim ${base} and take it live.`);
-  return Object.keys(files);
+  return plan.map((p) => p.file);
+}
+
+/** The KEY= lines of `template` whose KEY has no uncommented line in `current`. */
+function missingEnvLines(current: string, template: string): string[] {
+  const have = new Set(current.split(/\r?\n/).map((l) => /^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=/.exec(l)?.[1]).filter(Boolean));
+  return template.split('\n').filter((l) => {
+    const name = /^([A-Z][A-Z0-9_]*)=/.exec(l)?.[1];
+    return name !== undefined && !have.has(name);
+  });
 }
 
 /** The create-atlas-app templates `atlas init <template>` (or `--template`) hands over to. */

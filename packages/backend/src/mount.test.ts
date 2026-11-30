@@ -126,6 +126,19 @@ describe('createMountHandler', () => {
       expect(await forwardedIp('6.6.6.6, 198.51.100.4', { trustedProxyHops: 0 })).toBeNull();
     });
 
+    it("trustProxy 'cloudflare' uses cf-connecting-ip only when the peer is a Cloudflare IP", async () => {
+      const cf = { trustProxy: 'cloudflare' as const };
+      expect(await forwardedIp('6.6.6.6, 172.69.1.2', cf, { 'cf-connecting-ip': '198.51.100.9' })).toBe('198.51.100.9');
+      expect(await forwardedIp('2606:4700::1', cf, { 'cf-connecting-ip': '2001:db8::5' })).toBe('2001:db8::5');
+      // not a Cloudflare peer: header is forgeable, fall back to X-Forwarded-For
+      expect(await forwardedIp('198.51.100.4', cf, { 'cf-connecting-ip': '6.6.6.6' })).toBe('198.51.100.4');
+      expect(await forwardedIp('172.63.255.255', cf, { 'cf-connecting-ip': '6.6.6.6' })).toBe('172.63.255.255');
+      // Cloudflare peer without a usable header: rightmost entry as before
+      expect(await forwardedIp('172.69.1.2', cf, { 'cf-connecting-ip': 'junk' })).toBe('172.69.1.2');
+      // off by default
+      expect(await forwardedIp('172.69.1.2', {}, { 'cf-connecting-ip': '198.51.100.9' })).toBe('172.69.1.2');
+    });
+
     it('prefers a custom clientIp', async () => {
       expect(await forwardedIp('6.6.6.6', { clientIp: () => '2001:db8::1' })).toBe('2001:db8::1');
       expect(await forwardedIp('6.6.6.6', { clientIp: () => undefined })).toBeNull();

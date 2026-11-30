@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
   DEFAULT_API_URL,
+  AtlasApiError,
   OAuthFlowError,
   createAtlasClient,
   exchangeOperatorToken,
@@ -21,6 +22,7 @@ import { CliError } from '../errors';
 import { printJson } from '../output';
 import { envApiUrl, requireArg, resolveAuth, wantsJson } from './shared';
 import { parseDuration } from './webhooks';
+import { platformAuth } from './init';
 import { KEYS_DATA, KEYS_OP, resourceCommand, shift } from './resources';
 
 /**
@@ -170,6 +172,75 @@ async function shredDataKey(ctx: RunContext, args: ParsedArgs): Promise<number> 
   return 0;
 }
 
+/** `--expires 1h` as the ISO date the create call takes (the API allows at most a year). */
+function expiresAtFrom(values: ParsedArgs['values']): string | undefined {
+  const raw = str(values, 'expires');
+  if (raw === undefined) return undefined;
+  if (str(values, 'expires-at')) throw new CliError('Pass --expires or --expires-at, not both.');
+  return new Date(Date.now() + parseDuration(raw, '--expires')).toISOString();
+}
+
+/**
+ * `atlas keys create --platform --app <instance id> --scopes ... [--expires 1h]`: mint a key with scopes the
+ * current key lacks, through the platform key. The platform route only hands out preset keys, so it mints a
+ * throwaway full-scope key, uses it once to create the exact key asked for (with its expiry), and revokes it.
+ * The key that is handed over expires on the server at its deadline; nothing here has to be running then.
+ */
+export async function createViaPlatformKey(ctx: RunContext, args: ParsedArgs): Promise<number> {
+  const { values } = args;
+  const app = str(values, 'app');
+  if (!app) throw new CliError('--platform needs --app <instance id> (ins_…): the app the new key is for.');
+  const scopes = (str(values, 'scopes') || '').split(/[ ,]+/).filter(Boolean);
+  const preset = str(values, 'preset') || undefined;
+  if (scopes.length === 0 && !preset) throw new CliError('--scopes or --preset is required with --platform.');
+  if (preset && scopes.length) throw new CliError('Pass --scopes or --preset, not both.');
+  const expiresAt = expiresAtFrom(values) ?? str(values, 'expires-at') ?? new Date(Date.now() + 3_600_000).toISOString();
+  const auth = platformAuth(ctx, args);
+  const plat = httpFor(ctx, auth);
+  const boot = await plat.post<{ id: string; secret?: string }>(`/v1/platform/apps/${encodeURIComponent(app)}/secret_keys`, {
+    name: 'one-off bootstrap (revoked right away)',
+    secret_key_preset: 'full',
+    // Dies on the server within 10 minutes even if this process is killed before the revoke below.
+    expires_at: Date.now() + 600_000,
+  });
+  if (!boot.secret) throw new CliError('The platform key route returned no secret, so no key was created.');
+  const instance = httpFor(ctx, { secretKey: boot.secret, apiUrl: auth.apiUrl });
+  try {
+    const created = await instance.post<{ id: string; prefix?: string; scopes?: string[]; secret?: string }>('/v1/secret_keys', {
+      ...(preset ? { preset } : { scopes }),
+      name: str(values, 'name') || 'one-off key',
+      owner: str(values, 'owner') || undefined,
+      expires_at: expiresAt,
+    });
+    if (!created.secret) throw new CliError('The server returned no secret for the new key.');
+    const path = str(values, 'out') || `.atlas/secret-key-${created.id}.env`;
+    const envVar = str(values, 'env-var') ?? 'ATLAS_SECRET_KEY';
+    if (!/^[A-Z_][A-Z0-9_]*$/.test(envVar)) throw new CliError(`--env-var must be an environment variable name such as ATLAS_PROVISIONING_KEY, got '${envVar}'.`);
+    if (values['print-secret'] === true) ctx.io.out(created.secret);
+    else {
+      writeSecret(path, envVar, created.secret);
+      ctx.io.out(`Secret written to ${path} (mode 0600).`);
+    }
+    ctx.io.out(`Created ${created.id} with ${(created.scopes ?? scopes).join(' ') || preset}. It stops working at ${expiresAt}; revoke it sooner with: atlas keys revoke ${created.id}`);
+    return 0;
+  } finally {
+    // The throwaway key never outlives this call, success or not.
+    await instance.post(`/v1/secret_keys/${encodeURIComponent(boot.id)}/revoke`, {}).catch(() => {
+      ctx.io.err(`atlas: could not revoke the throwaway key ${boot.id}. Revoke it now: atlas keys revoke ${boot.id} (it holds every scope).`);
+    });
+  }
+}
+
+/** The error for a create the current key cannot cover: say it needs the platform key, with the command. */
+function platformKeyHint(missing: string[], instanceId: string | undefined, values: ParsedArgs['values']): CliError {
+  const scopes = str(values, 'scopes') ?? missing.join(' ');
+  return new CliError(
+    `This key does not hold ${missing.join(', ')}, and a key can only mint scopes it holds. Minting them needs the platform key (psk_…). ` +
+      `Set ATLAS_PLATFORM_KEY and run: atlas keys create --platform --app ${instanceId ?? '<instance id>'} --scopes "${scopes}" --expires 1h --out ./one-off-key.env ` +
+      '(a short-lived key; the platform key is used once and the key expires on its own).',
+  );
+}
+
 export async function keys(ctx: RunContext, args: ParsedArgs): Promise<number> {
   const { values, positionals } = args;
   const sub = positionals[1];
@@ -184,6 +255,7 @@ export async function keys(ctx: RunContext, args: ParsedArgs): Promise<number> {
     ctx.io.out(`Result: ${res.results[0]?.outcome ?? 'unknown'}`);
     return 0;
   }
+  if (sub === 'create' && values.platform === true) return createViaPlatformKey(ctx, args);
   const auth = resolveAuth(ctx, values);
   const pair = generateSealKeyPair();
   const atlas = createAtlasClient({ secretKey: auth.secretKey, apiUrl: auth.apiUrl, fetch: ctx.fetch, secretRecipient: pair.secretRecipient });
@@ -223,16 +295,24 @@ export async function keys(ctx: RunContext, args: ParsedArgs): Promise<number> {
       const preset = str(values, 'preset') || undefined;
       if (scopes.length === 0 && !preset) throw new CliError('--scopes or --preset is required, e.g. --scopes "instance:read webhooks:read", --scopes read_only or --preset app-runtime.');
       if (preset && scopes.length) throw new CliError('Pass --scopes or --preset, not both: a preset already names its scopes.');
-      const created = await atlas.secretKeys.create({
+      let created: Awaited<ReturnType<typeof atlas.secretKeys.create>>;
+      try {
+        created = await atlas.secretKeys.create({
         ...(preset ? { preset } : {}),
         // The API refuses scopes alongside a preset, so send scopes only when given.
         ...(scopes.length ? { scopes } : {}),
         name: str(values, 'name') || undefined,
         owner: str(values, 'owner') || undefined,
-        expires_at: str(values, 'expires-at') || undefined,
+        expires_at: expiresAtFrom(values) ?? (str(values, 'expires-at') || undefined),
         allowed_ips: str(values, 'allowed-ips') ? (str(values, 'allowed-ips') ?? '').split(',').map((s) => s.trim()) : undefined,
         // `preset` (named scope set, e.g. app-runtime) is sent as-is; the API expands it.
-      } as Parameters<typeof atlas.secretKeys.create>[0]);
+        } as Parameters<typeof atlas.secretKeys.create>[0]);
+      } catch (err) {
+        const missing = err instanceof AtlasApiError && err.hasCode('INSUFFICIENT_SCOPE') ? err.errors[0]?.meta?.missing_scopes : undefined;
+        if (!Array.isArray(missing) || missing.length === 0) throw err;
+        const instanceId = await atlas.whoami().then((me) => me.instance?.id ?? undefined, () => undefined);
+        throw platformKeyHint(missing.map(String), instanceId, values);
+      }
       ctx.io.out(`Created ${created.id} (${created.prefix}…) with ${created.scopes.join(' ')}.`);
       deliver(created.id, created.sealed_secret, created.secret);
       return 0;

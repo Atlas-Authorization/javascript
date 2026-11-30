@@ -211,3 +211,49 @@ describe('atlas keys rotate', () => {
     expect(m.out.join('\n')).not.toContain('newvalue');
   });
 });
+
+describe('atlas keys create: scopes the current key lacks', () => {
+  it('names the platform key and gives the exact command', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'atlas-cli-'));
+    const fetchImpl = (async (url: string) => {
+      if (url.endsWith('/v1/whoami')) return json({ key: { id: 'k', scopes: [] }, account: {}, instance: { id: 'ins_9' } });
+      return json({ errors: [{ code: 'INSUFFICIENT_SCOPE', message: 'missing', meta: { missing_scopes: ['users:write'] } }] }, 403);
+    }) as unknown as typeof fetch;
+    const m = memIO();
+    const ctx = defaultContext({ io: m.io, config: new FileConfigStore(join(dir, 'c.json')), fetch: fetchImpl, env: { ATLAS_SECRET_KEY: 'sk_live_x', ATLAS_API_URL: 'https://api.test' } });
+    expect(await run(['keys', 'create', '--scopes', 'users:write', '--out', join(dir, 'k.env')], ctx)).toBe(1);
+    const err = m.err.join('\n');
+    expect(err).toContain('needs the platform key');
+    expect(err).toContain('atlas keys create --platform --app ins_9 --scopes "users:write" --expires 1h');
+  });
+
+  it('--platform mints through the platform key, creates the exact short-lived key and revokes the throwaway', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'atlas-cli-'));
+    const calls: Array<{ key: string; path: string; body: Record<string, unknown> }> = [];
+    const makeHttp = ({ secretKey }: { secretKey: string }) =>
+      ({
+        async post(path: string, body: Record<string, unknown>) {
+          calls.push({ key: secretKey, path, body });
+          if (path === '/v1/platform/apps/ins_9/secret_keys') return { id: 'key_boot', secret: 'sk_live_boot' };
+          if (path === '/v1/secret_keys') return { id: 'key_import', scopes: ['users:write'], secret: 'sk_live_import' };
+          return {};
+        },
+      }) as never;
+    const m = memIO();
+    const out = join(dir, 'import.env');
+    const ctx = defaultContext({ io: m.io, config: new FileConfigStore(join(dir, 'c.json')), makeHttp, env: { ATLAS_PLATFORM_KEY: 'psk_live_p', ATLAS_API_URL: 'https://api.test' } });
+    expect(await run(['keys', 'create', '--platform', '--app', 'ins_9', '--scopes', 'users:write', '--expires', '1h', '--out', out], ctx)).toBe(0);
+    expect(calls[0]).toMatchObject({ key: 'psk_live_p', path: '/v1/platform/apps/ins_9/secret_keys' });
+    // The throwaway full-scope key expires on the server within 10 minutes even if the revoke never runs.
+    expect(Number(calls[0]!.body.expires_at) - Date.now()).toBeLessThanOrEqual(600_000);
+    const create = calls.find((c) => c.path === '/v1/secret_keys')!;
+    expect(create.key).toBe('sk_live_boot');
+    expect(create.body.scopes).toEqual(['users:write']);
+    const hours = (Date.parse(String(create.body.expires_at)) - Date.now()) / 3_600_000;
+    expect(hours).toBeGreaterThan(0.9);
+    expect(hours).toBeLessThanOrEqual(1);
+    expect(calls.at(-1)).toMatchObject({ key: 'sk_live_boot', path: '/v1/secret_keys/key_boot/revoke' });
+    expect(readFileSync(out, 'utf8')).toBe('ATLAS_SECRET_KEY=sk_live_import\n');
+    expect(m.out.join('\n')).not.toContain('sk_live_import');
+  });
+});

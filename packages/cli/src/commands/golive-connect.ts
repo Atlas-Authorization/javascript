@@ -81,6 +81,23 @@ export function readConnectFields(ctx: RunContext, file: string): ConnectFields 
   return out;
 }
 
+/**
+ * The `verifier` declaration of atlas.yaml: `api` when the app checks tokens by calling POST /v1/tokens/verify (so it holds no
+ * issuer or key-set variables), `local` otherwise. Read from `--config <file>`, else from atlas.yaml / atlas.yml / atlas.json in
+ * the working directory; undefined when absent or unreadable.
+ */
+export function readVerifier(ctx: RunContext, file?: string): 'api' | 'local' | undefined {
+  for (const f of file ? [file] : ['atlas.yaml', 'atlas.yml', 'atlas.json']) {
+    try {
+      const raw = asRecord(deserialize(ctx.readFile(f), f.endsWith('.json') ? 'json' : 'yaml'))?.verifier;
+      if (raw === 'api' || raw === 'local') return raw;
+    } catch {
+      // not there, or not parseable: the next candidate
+    }
+  }
+  return undefined;
+}
+
 /** Keys-file fallbacks for a partner's own settings: `<P>_ORG_ID`, `<P>_SPACES` (comma list), `<P>_CHANNEL`. */
 function keyFileFields(name: string, keys: Record<string, string>): Record<string, unknown> {
   const spaces = keys[`${name}_SPACES`]?.split(',').map((x) => x.trim()).filter(Boolean);

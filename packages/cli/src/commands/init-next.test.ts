@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -55,5 +55,37 @@ describe('atlas init --next', () => {
     expect(yaml).toContain('privacyUrl');
     expect(yaml).toContain('indented under instance:');
     expect(readFileSync(join(root, '.env.example'), 'utf8')).not.toContain('ATLAS_JWKS_URL=');
+  });
+});
+
+describe('atlas init --next with existing files', () => {
+  const ctxOf = (): RunContext => ({
+    io: captureIO(),
+    env: {},
+    config: new MemoryConfigStore({ active_profile: 'default', profiles: {} }),
+    prompt: { text: async () => '', secret: async () => '' },
+    makeClient: () => ({}) as ManagementClient,
+    readFile: () => '',
+  });
+
+  it('appends only the missing Atlas variables to an existing .env.example, and a second run adds nothing', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'init-next-env-'));
+    writeFileSync(join(root, '.env.example'), 'DATABASE_URL=\nATLAS_SECRET_KEY=keep-me\n');
+    expect(await run(['init', '--next', '--dir', root], ctxOf())).toBe(0);
+    const once = readFileSync(join(root, '.env.example'), 'utf8');
+    expect(once).toContain('DATABASE_URL=');
+    expect(once).toContain('ATLAS_SECRET_KEY=keep-me');
+    expect(once.match(/^ATLAS_SECRET_KEY=/gm)).toHaveLength(1);
+    expect(once).toContain('NEXT_PUBLIC_ATLAS_PUBLISHABLE_KEY=');
+    expect(await run(['init', '--next', '--dir', root], ctxOf())).toBe(0);
+    expect(readFileSync(join(root, '.env.example'), 'utf8')).toBe(once);
+  });
+
+  it('--dry-run writes nothing', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'init-next-dry-'));
+    const ctx = ctxOf();
+    expect(await run(['init', '--next', '--dry-run', '--dir', root], ctx)).toBe(0);
+    expect(existsSync(join(root, 'atlas.yaml'))).toBe(false);
+    expect(existsSync(join(root, '.env.example'))).toBe(false);
   });
 });

@@ -1,5 +1,11 @@
 # @atlasauth/cli changelog
 
+## 0.59.0
+
+- `atlas init --dry-run` prints the plan and writes nothing; the app is found by its id in the local manifest or by name in any case; Google is sent as `strategies.oauthProviders`; `--force` backs up an env file first; `init --next` appends to an existing `.env.example`.
+- `atlas keys create --platform --app <id> --scopes … --expires 1h` mints a short-lived key through the platform key; `--expires` on `keys create`; the missing-scope error names the platform key.
+- `atlas golive` honours `verifier: api` in `atlas.yaml`.
+
 ## 0.58.0
 
 - `atlas.yaml`: resource server `open_clients_offline_access` (exported, applied and copied by `move-origin`).

@@ -42,7 +42,12 @@ export interface SignDelegationInput {
   ttlSeconds?: number;
   /** Speak for the user inside this organization (adds `org_id`). */
   orgId?: string;
+  /** Why this call acts for the user (at most 200 characters): shown on the user's audit trail, never put in the token. */
+  reason?: string;
 }
+
+/** One reported token: the compact JWT, or the JWT with the per-call reason for the user's audit trail. */
+export type DelegationReportEntry = string | { token: string; reason?: string };
 
 export interface SignedDelegation {
   token: string;
@@ -51,7 +56,7 @@ export interface SignedDelegation {
 }
 
 export interface DelegationReporter {
-  report(body: { tokens: string[] }): Promise<DelegationTokenReportResult>;
+  report(body: { tokens: DelegationReportEntry[] }): Promise<DelegationTokenReportResult>;
 }
 
 export interface DelegationSignerOptions {
@@ -100,7 +105,7 @@ export async function createDelegationSigner(options: DelegationSignerOptions): 
   const now = options.now ?? Date.now;
   const batchSize = Math.min(MAX_BATCH, Math.max(1, options.batchSize ?? MAX_BATCH));
   const maxQueue = Math.max(batchSize, options.maxQueue ?? 10_000);
-  const queue: string[] = [];
+  const queue: DelegationReportEntry[] = [];
   let flushing: Promise<void> | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
 
@@ -142,6 +147,7 @@ export async function createDelegationSigner(options: DelegationSignerOptions): 
       if (scopes.length === 0) throw new TypeError('sign: at least one scope is required');
       if (scopes.some((s) => /\s/.test(s))) throw new TypeError('sign: a scope cannot contain spaces');
       if (!input.actor?.sub?.trim()) throw new TypeError('sign: actor.sub, naming who is acting, is required');
+      if (input.reason !== undefined && (typeof input.reason !== 'string' || input.reason.length > 200)) throw new RangeError('sign: reason must be a string of at most 200 characters');
       const ttl = input.ttlSeconds ?? DEFAULT_TTL_SECONDS;
       if (!Number.isInteger(ttl) || ttl < 1 || ttl > MAX_TTL_SECONDS) throw new RangeError(`sign: ttlSeconds must be a whole number from 1 to ${MAX_TTL_SECONDS}`);
       const iat = Math.floor(now() / 1000);
@@ -161,7 +167,7 @@ export async function createDelegationSigner(options: DelegationSignerOptions): 
         .setExpirationTime(iat + ttl)
         .sign(key);
       if (options.reporter) {
-        queue.push(token);
+        queue.push(input.reason ? { token, reason: input.reason } : token);
         if (queue.length > maxQueue) options.onDropped?.(queue.splice(0, queue.length - maxQueue).length);
         if (queue.length >= batchSize) void flush();
       }
