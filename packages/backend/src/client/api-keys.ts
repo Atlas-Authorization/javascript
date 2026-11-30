@@ -1,6 +1,7 @@
 import { enc, type RequestFn } from './request';
 import type { CursorPage, ListPage } from './types';
 import type { ResolvedRateLimit } from './rate-limit-policies';
+import type { DiesWith } from './machines';
 
 export type ApiKeySubjectType = 'user' | 'organization';
 
@@ -24,7 +25,7 @@ export interface ApiKey {
   /** The same object as `claims`, under the name most integrators use. Settable as `metadata` on create and update. */
   metadata?: Record<string, unknown>;
   /** `sign_out_everywhere`: the key is revoked when its user subject signs out everywhere. Null = independent of sessions. */
-  dies_with?: 'sign_out_everywhere' | null;
+  dies_with?: DiesWith | null;
   /** Always answered once the key ended: `revoked_reason`, else `revoked_by_api` / `revoked_by_admin`. Null while live. */
   end_reason?: string | null;
   /** Epoch ms the key ended (the same value as `revoked_at`). */
@@ -301,7 +302,7 @@ export interface CreateApiKeyBody extends ApiKeyControls {
   /** An ORGANIZATION key: the member who created it (must belong to the organization). */
   created_by_user_id?: string;
   /** `sign_out_everywhere`: revoke the key when its user subject signs out everywhere (user keys only). */
-  dies_with?: 'sign_out_everywhere';
+  dies_with?: DiesWith;
   /** The same object as `claims`; send one or the other. */
   metadata?: Record<string, unknown>;
   name?: string;
@@ -342,7 +343,7 @@ export interface UpdateApiKeyBody extends ApiKeyControls {
   /** The same object as `claims`; send one or the other. */
   metadata?: Record<string, unknown>;
   /** `sign_out_everywhere`, or `null` to detach the key from sessions (user keys only). */
-  dies_with?: 'sign_out_everywhere' | null;
+  dies_with?: DiesWith | null;
   expires_at?: number | null;
   /** Replace the spend caps; `null` clears them (counters are kept). */
   limits?: ApiKeyLimit[] | null;
@@ -398,7 +399,7 @@ export type ApiKeyVerification =
       /** The same object as `claims`. */
       metadata?: Record<string, unknown>;
       /** `sign_out_everywhere` when the key ends with its user's sign-out everywhere. */
-      dies_with?: 'sign_out_everywhere' | null;
+      dies_with?: DiesWith | null;
       scopes?: string[] | null;
       /**
        * The held scopes expanded through the instance scope implications

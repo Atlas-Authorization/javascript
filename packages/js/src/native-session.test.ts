@@ -5,6 +5,7 @@ import {
   NativeSessionManager,
   parseNativeSession,
   refreshNativeSession,
+  refreshNativeSessionResult,
   serializeNativeSession,
   type NativeSession,
 } from './native-session';
@@ -195,6 +196,51 @@ describe('refreshNativeSession', () => {
         fetchImpl,
       }),
     ).resolves.toBeNull();
+  });
+});
+
+describe('refreshNativeSessionResult', () => {
+  const base = { baseUrl: BASE, publishableKey: 'pk_test', sessionId: 'sess_1', refreshToken: 'refr_1' };
+  it('says ended for a revoked session', async () => {
+    const { fetchImpl } = router({
+      'POST /v1/client/sessions/sess_1/tokens': { status: 401, body: { errors: [{ code: 'UNAUTHENTICATED' }], signed_out_reason: 'revoked' } },
+    });
+    await expect(refreshNativeSessionResult({ ...base, fetchImpl })).resolves.toEqual({ ok: false, ended: true, status: 401, code: 'session_revoked' });
+  });
+  it('says ended for an expired session', async () => {
+    const { fetchImpl } = router({ 'POST /v1/client/sessions/sess_1/tokens': { status: 401, body: { errors: [{ code: 'SESSION_EXPIRED' }], signed_out_reason: 'session_expired' } } });
+    await expect(refreshNativeSessionResult({ ...base, fetchImpl })).resolves.toMatchObject({ ended: true, code: 'session_expired' });
+  });
+  it('is not ended when there is no network', async () => {
+    const fetchImpl = (async () => {
+      throw new TypeError('offline');
+    }) as unknown as typeof fetch;
+    await expect(refreshNativeSessionResult({ ...base, fetchImpl })).resolves.toEqual({ ok: false, ended: false, status: 0, code: 'network_error' });
+  });
+  it('is not ended for a 5xx, a 403 or a 401 about the device-key proof', async () => {
+    for (const [status, body] of [
+      [503, { errors: [{ code: 'SERVICE_UNAVAILABLE' }] }],
+      [403, { errors: [{ code: 'FORBIDDEN' }] }],
+      [401, { errors: [{ code: 'UNAUTHENTICATED', reason: 'dpop_proof_invalid' }] }],
+    ] as const) {
+      const { fetchImpl } = router({ 'POST /v1/client/sessions/sess_1/tokens': { status, body } });
+      const result = await refreshNativeSessionResult({ ...base, fetchImpl });
+      expect(result).toMatchObject({ ok: false, ended: false, status });
+    }
+  });
+  it('the manager reports it through refreshResult and onRefreshFailure, and refresh() still answers null', async () => {
+    const { fetchImpl } = router({ 'POST /v1/client/sessions/sess_1/tokens': { status: 401, body: { errors: [{ code: 'UNAUTHENTICATED' }], signed_out_reason: 'revoked' } } });
+    const seen: unknown[] = [];
+    const mgr = new NativeSessionManager({
+      baseUrl: BASE,
+      publishableKey: 'pk_test',
+      fetchImpl,
+      onRefreshFailure: (f) => seen.push(f),
+      initial: { sessionToken: 'j', refreshToken: 'refr_1', sessionId: 'sess_1', expiresInSeconds: 60 },
+    });
+    await expect(mgr.refreshResult()).resolves.toMatchObject({ ok: false, ended: true, code: 'session_revoked' });
+    await expect(mgr.refresh()).resolves.toBeNull();
+    expect(seen).toHaveLength(2);
   });
 });
 

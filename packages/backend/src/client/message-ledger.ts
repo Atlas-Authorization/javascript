@@ -104,6 +104,24 @@ export interface SendMessageBody {
   locale?: string;
 }
 
+/**
+ * A transactional text message, sent only through the SMS provider you configured (for example your own Twilio
+ * account and Messaging Service): 422 `SMS_DELIVERY_NOT_CONFIGURED` when there is none. A recipient who texts STOP is
+ * suppressed for `category`, and the next send in that category comes back with status `suppressed`.
+ */
+export interface SendSmsBody {
+  channel: 'sms';
+  /** One E.164 number, or up to 10 (each is sent separately). */
+  to: string | string[];
+  /** Up to 1600 characters. */
+  text: string;
+  /** One of your notification categories: the scope of a recipient's STOP. Without one, a STOP stops every category. */
+  category?: string;
+  tags?: Record<string, string>;
+  /** The same as the idempotency key argument of `send`. */
+  idempotency_key?: string;
+}
+
 export interface MessageAddress {
   email: string;
   name?: string;
@@ -140,6 +158,8 @@ export interface Suppression {
   source: string;
   detail: string | null;
   message_id: string | null;
+  /** The message category the entry covers (a STOP texted after a send in that category); null: every category. */
+  category: string | null;
   created_at: number;
 }
 
@@ -155,6 +175,8 @@ export interface ListSuppressionsQuery {
   reason?: SuppressionReason;
   /** Look one address up (exact match). */
   address?: string;
+  /** Only the entry for this message category. */
+  category?: string;
   /** 1-500, default 100. */
   limit?: number;
   starting_after?: string;
@@ -170,6 +192,8 @@ export interface AddSuppressionsBody {
   /** Default `manual`. */
   reason?: SuppressionReason;
   detail?: string | null;
+  /** Suppress only sends in this message category. Omit for every category. */
+  category?: string | null;
 }
 
 export interface AddedSuppressions extends SuppressionList {
@@ -229,6 +253,8 @@ export interface MessagingSettings {
   failover_enabled: boolean;
   /** 7-730, default 90. */
   ledger_retention_days: number;
+  /** The reply to a HELP text on your SMS number; null is a short default. */
+  sms_help_text: string | null;
   updated_at: number | null;
 }
 
@@ -241,6 +267,8 @@ export interface MessageReceiver {
   verification: 'signature' | 'signature_or_token' | 'token';
   /** The URL to register on your provider account (with its token, for a key that may see it). */
   url: string;
+  /** Twilio: register this as the incoming-message webhook of your number or Messaging Service (STOP, START, HELP). */
+  inbound_url?: string;
   token_required: boolean;
   /** For a key with `messaging:write`. Send it as a bearer header, the basic-auth password or `?t=`. */
   token?: string;
@@ -258,11 +286,11 @@ export function messageLedgerResource(request: RequestFn) {
       return request({ method: 'GET', path: '/v1/messages', query: query as Record<string, string | number | boolean | undefined> });
     },
     /**
-     * Send a transactional email through your own email provider and its failover. One address returns the message
+     * Send a transactional email through your own email provider and its failover, or a text message with `channel: 'sms'` through your own SMS provider. One address returns the message
      * (status `suppressed` when the address is on your suppression list: nothing is sent); several return a list.
      * Pass an idempotency key to make a retry safe.
      */
-    send<B extends SendMessageBody>(body: B, idempotencyKey?: string): Promise<B['to'] extends string[] ? MessageList : Message> {
+    send<B extends SendMessageBody | SendSmsBody>(body: B, idempotencyKey?: string): Promise<B['to'] extends string[] ? MessageList : Message> {
       return request({ method: 'POST', path: '/v1/messages', body, idempotencyKey });
     },
     /** A link to the hosted unsubscribe or email-preference page for one address, for your own pages and mail. */
@@ -340,7 +368,7 @@ export function messagingRoutingResource(request: RequestFn) {
       get(): Promise<MessagingSettings> {
         return request({ method: 'GET', path: '/v1/messaging/settings' });
       },
-      put(body: Partial<Pick<MessagingSettings, 'auto_suppress' | 'failover_enabled' | 'ledger_retention_days'>>): Promise<MessagingSettings> {
+      put(body: Partial<Pick<MessagingSettings, 'auto_suppress' | 'failover_enabled' | 'ledger_retention_days' | 'sms_help_text'>>): Promise<MessagingSettings> {
         return request({ method: 'PUT', path: '/v1/messaging/settings', body });
       },
     },

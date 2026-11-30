@@ -14,6 +14,7 @@
 
 import {
   NativeSessionManager,
+  type NativeSessionManagerOptions,
   parseNativeSession,
   resolveFrontendApi,
   serializeNativeSession,
@@ -41,6 +42,8 @@ export interface NativeSessionOptions {
   fetchImpl?: typeof fetch;
   /** Injectable clock, epoch ms. Defaults to `Date.now`. */
   now?: () => number;
+  /** Told why a refresh did not rotate the session: `ended: true` = signed out for good, `false` = keep it and retry. */
+  onRefreshFailure?: NativeSessionManagerOptions['onRefreshFailure'];
 }
 
 /**
@@ -71,6 +74,7 @@ export async function createNativeSessionManager(
     initial,
     fetchImpl: options.fetchImpl,
     now: options.now,
+    onRefreshFailure: options.onRefreshFailure,
     // The popup and the service worker share this store: a refresh runs under a Web Lock and reads it first, so only
     // one of them rotates the refresh token and the other adopts the result.
     reload: async () => parseNativeSession(await store.getToken()),
@@ -98,5 +102,5 @@ export async function clearNativeSession(store: TokenStore): Promise<void> {
   await store.removeToken();
 }
 
-export { NativeSessionManager, type NativeSession } from '@atlasauth/js';
-export { exchangeForSession, exchangeGoogleTokenForSession, refreshNativeSession } from '@atlasauth/js';
+export { NativeSessionManager, type NativeSession, type NativeRefreshResult } from '@atlasauth/js';
+export { exchangeForSession, exchangeGoogleTokenForSession, refreshNativeSession, refreshNativeSessionResult } from '@atlasauth/js';

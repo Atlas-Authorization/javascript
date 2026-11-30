@@ -115,7 +115,7 @@ export interface SessionClaimsBase {
   org_mfa_ok?: boolean;
   /** An active organization is set but its claims (org_id, org_role, ...) are withheld: `mfa_required` (the organization's MFA bar is not met) or `sign_in_method` (the seat does not allow this session's sign-in method). Absent when claims are present or there is no active organization. */
   org_claims_withheld?: 'mfa_required' | 'sign_in_method';
-  /** Opt-in (`session.includeResourceRoleClaims`): the user's direct resource role assignments, `{ type: { external_id: [role] } }`. Capped; see `resource_claims_truncated`. As stale as `org_permissions`: not for revoke-critical checks. */
+  /** Opt-in (`session.includeResourceRoleClaims`): the user's direct resource role assignments, `{ type: { external_id: [role] } }`, or `{ type: { role: [external_id] } }` when `session.resourceRoleClaimsFormat` is `by_role`; read it with {@link resourceRoles}. Capped (up to 200); see `resource_claims_truncated`. As stale as `org_permissions`: not for revoke-critical checks. */
   res?: Record<string, Record<string, string[]>>;
   /** Set instead of `res` when the user holds more assignments than the instance's cap. */
   resource_claims_truncated?: true;
@@ -853,6 +853,19 @@ export function hasPermission(claims: SessionClaims, permission: PermissionKey):
 
 export function hasRole(claims: SessionClaims, role: OrgRoleKey): boolean {
   return hasFromClaims(claims, { role });
+}
+
+/**
+ * The roles the token's `res` claim grants on one resource, whichever `resourceRoleClaimsFormat` the instance uses.
+ * Empty when the claim is absent or truncated (`resource_claims_truncated`): ask the API then, never assume no access.
+ */
+export function resourceRoles(claims: SessionClaims, type: string, externalId: string): string[] {
+  const t = claims.res?.[type];
+  if (!t) return [];
+  const direct = t[externalId];
+  if (direct) return [...direct];
+  // by_role: { role: [external_id] }
+  return Object.entries(t).filter(([, ids]) => ids.includes(externalId)).map(([role]) => role);
 }
 
 /**

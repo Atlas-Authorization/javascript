@@ -38,7 +38,7 @@ export interface MirroredApiKey {
   revoked_at: number | null;
   /** The organization a user key is bound to; null/absent = unbound. */
   organization_id?: string | null;
-  /** Why it was revoked, when Atlas said (`membership_ended`, `creator_departed`, `organization_deleted`, `user_banned`, `rotated`, `signed_out_everywhere`, or the stream's `revoked_by_api` / `revoked_by_admin`). */
+  /** Why it was revoked, when Atlas said (`membership_ended`, `creator_departed`, `organization_deleted`, `user_banned`, `rotated`, `signed_out_everywhere`, `sessions_revoked`, or the stream's `revoked_by_api` / `revoked_by_admin`). */
   revoked_reason?: string | null;
   /** The key's metadata (what you set as `metadata` / `claims`): your own vocabulary, returned by `verify` with no call to Atlas. */
   metadata?: Record<string, unknown>;
@@ -46,7 +46,7 @@ export interface MirroredApiKey {
   constraints?: Record<string, unknown>;
   /** The member who created an organization key. */
   created_by_user_id?: string | null;
-  /** `sign_out_everywhere` when the key ends with its user's sign-out everywhere. */
+  /** `sign_out_everywhere` when the key ends with its user's sign-out everywhere, `any_sessions_revoked` when it ends with any of their session revocations. */
   dies_with?: string | null;
   /** `key_pair` for a key whose holder signs assertions; absent/`secret` for an `ak_` key. */
   credential?: 'secret' | 'key_pair';

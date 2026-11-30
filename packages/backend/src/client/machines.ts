@@ -51,7 +51,7 @@ export interface Machine {
   /** Epoch ms the machine was revoked. Null while not revoked. */
   ended_at?: number | null;
   /** `sign_out_everywhere`: revoked when its owner signs out everywhere. */
-  dies_with?: 'sign_out_everywhere' | null;
+  dies_with?: DiesWith | null;
   created_at: number;
   updated_at: number;
 }
@@ -87,7 +87,7 @@ export interface CreateMachineBody {
   /** Round-7: free-form data bag stored on the machine. */
   data?: Metadata;
   /** `sign_out_everywhere`: revoke the machine when its owner signs out everywhere. Needs `owner_user_id`. */
-  dies_with?: 'sign_out_everywhere';
+  dies_with?: DiesWith;
   /** Device metadata (hostname/os/app_version/…). */
   metadata?: MachineMetadata;
 }
@@ -226,7 +226,7 @@ export interface MachineGrant {
   /** Why it ended: `revoked_by_api` or `owner_signed_out`. */
   revoked_reason?: string | null;
   revoked_by?: EndActor | null;
-  dies_with?: 'sign_out_everywhere' | null;
+  dies_with?: DiesWith | null;
   created_at: number;
   updated_at: number;
 }
@@ -243,7 +243,7 @@ export interface UpdateMachineGrantBody {
 
 export interface CreateMachineGrantBody {
   /** `sign_out_everywhere`; needs a machine with an owner. */
-  dies_with?: 'sign_out_everywhere';
+  dies_with?: DiesWith;
   resource_server_id: string;
   /** Scopes the machine may request. Each must be defined on the resource server. */
   scopes?: string[];
@@ -412,3 +412,6 @@ export function machinesResource(request: RequestFn) {
     },
   };
 }
+
+/** What ends a credential with its owner's sessions: `sign_out_everywhere` (no device spared) or `any_sessions_revoked` (every `user.sessions_revoked`, whatever its reason). */
+export type DiesWith = 'sign_out_everywhere' | 'any_sessions_revoked';

@@ -209,6 +209,8 @@ export interface EnvironmentSocialProvider {
   /** Whether the provider signs in natively (One Tap etc.) on this instance. */
   native: boolean;
   mode: 'native' | 'redirect';
+  /** Present (true) only for a native app reading a provider that is kept off web surfaces; a browser never receives it. */
+  app_only?: boolean;
   /** The full button text, or null for the SDK's own label. */
   label: string | null;
   display_name: string | null;

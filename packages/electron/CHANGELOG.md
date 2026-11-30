@@ -1,5 +1,9 @@
 # @atlasauth/electron changelog
 
+## 0.5.0
+
+- `onRefreshFailure` option on the session manager (needs `@atlasauth/js` 0.59.0).
+
 ## 0.4.0 — 2026-11-13
 
 - `@atlasauth/js` is now a peer dependency, so the app and every Atlas SDK share one copy.

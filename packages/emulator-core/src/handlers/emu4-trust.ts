@@ -278,11 +278,14 @@ const TICKET_MAX_TTL_S = 24 * 60 * 60;
 const ticketGone = (): EmulatorError => new EmulatorError('NOT_FOUND', 'This ticket is invalid, expired, or already redeemed.');
 
 /** The consuming logic both surfaces share: unknown, expired and spent all answer the same 404; a binding mismatch is a 403 and spends nothing. */
-function redeemTicket(e: Engine, secret: string, redeemer: { userId?: string; orgId?: string }): Obj {
+function redeemTicket(e: Engine, secret: string, redeemer: { userId?: string; orgId?: string }, opts: { peek?: boolean; expect?: Obj } = {}): Obj {
   const t = st(e).tickets.get(secret);
   if (!t || t.expires_at <= e.clock.now()) throw ticketGone();
   if ((t.bound_user && t.bound_user !== redeemer.userId) || (t.bound_org && t.bound_org !== redeemer.orgId)) throw new EmulatorError('FORBIDDEN', 'This ticket is not redeemable in this context.');
   if (t.single_use && t.redeemed_at) throw ticketGone();
+  // A payload that is not what the redeemer expects is refused without consuming the ticket.
+  if (opts.expect && (t.payload as Obj)?.path !== opts.expect.path) throw new EmulatorError('PAYLOAD_MISMATCH', 'This ticket\u2019s payload is not what was expected. The ticket was not consumed.');
+  if (opts.peek) return { object: 'ticket_peek', id: t.id, payload: t.payload, single_use: t.single_use, expires_at: t.expires_at, redeemable: true };
   t.redeemed_at = e.clock.now();
   return { object: 'ticket_redemption', id: t.id, payload: t.payload, single_use: t.single_use };
 }
@@ -472,9 +475,21 @@ export function emu4TrustHandlers(): RouteDef[] {
         const e = c.engine;
         if (typeof c.body.ticket !== 'string' || !c.body.ticket) throw new EmulatorError('VALIDATION_FAILED', 'A ticket is required.', 'ticket');
         // A backend caller asserts the redeemer context; the secret key is already the trust boundary.
-        const out = redeemTicket(e, c.body.ticket, { userId: c.body.for_user, orgId: c.body.for_org });
+        const expect = c.body.expect;
+        if (expect !== undefined && (typeof expect !== 'object' || expect === null || Array.isArray(expect) || typeof expect.path !== 'string' || !expect.path)) throw new EmulatorError('VALIDATION_FAILED', 'expect must be an object like { "path": "/launch" }.', 'expect');
+        const out = redeemTicket(e, c.body.ticket, { userId: c.body.for_user, orgId: c.body.for_org }, { expect });
         recordAudit(e, { actor_type: 'api_key', actor_id: null, action: 'ticket.redeemed', target_type: 'capability_ticket', target_id: String(out.id) });
         return { body: out };
+      },
+    },
+    {
+      // A look at a ticket that does not consume it.
+      method: 'POST',
+      pattern: '/v1/tickets/peek',
+      scope: 'tickets:write',
+      handler: (c) => {
+        if (typeof c.body.ticket !== 'string' || !c.body.ticket) throw new EmulatorError('VALIDATION_FAILED', 'A ticket is required.', 'ticket');
+        return { body: redeemTicket(c.engine, c.body.ticket, { userId: c.body.for_user, orgId: c.body.for_org }, { peek: true }) };
       },
     },
     {

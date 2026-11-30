@@ -103,7 +103,7 @@ interface MsgState {
   seen: Set<string>;
   testSends: Map<string, number[]>;
   requireProviders: boolean;
-  settings: { auto_suppress: boolean; failover_enabled: boolean; ledger_retention_days: number; updated_at: number | null };
+  settings: { auto_suppress: boolean; failover_enabled: boolean; ledger_retention_days: number; sms_help_text: string | null; updated_at: number | null };
   faults: Fault[];
 }
 const st = engineState((e: Engine): MsgState => ({
@@ -116,7 +116,7 @@ const st = engineState((e: Engine): MsgState => ({
   seen: new Set(),
   testSends: new Map(),
   requireProviders: false,
-  settings: { auto_suppress: true, failover_enabled: true, ledger_retention_days: 90, updated_at: null },
+  settings: { auto_suppress: true, failover_enabled: true, ledger_retention_days: 90, sms_help_text: null, updated_at: null },
   faults: [],
 }));
 export const keyStore = engineState((): TestKeys => testKeys());
@@ -625,6 +625,11 @@ export function messagingHandlers(): RouteDef[] {
           s[k] = c.body[k];
         }
         if (c.body.ledger_retention_days !== undefined) s.ledger_retention_days = intIn(c.body.ledger_retention_days, 'ledger_retention_days', 7, 730);
+        if (c.body.sms_help_text !== undefined) {
+          const t = c.body.sms_help_text;
+          if (t !== null && (typeof t !== 'string' || !t.trim() || t.length > 320)) throw new EmulatorError('VALIDATION_FAILED', 'sms_help_text must be plain text of 1 to 320 characters, or null for the default.', 'sms_help_text');
+          s.sms_help_text = t === null ? null : (t as string).trim();
+        }
         s.updated_at = c.engine.clock.now();
         return { body: { object: 'messaging_settings', ...s } };
       },

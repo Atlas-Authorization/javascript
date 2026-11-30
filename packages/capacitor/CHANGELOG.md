@@ -1,5 +1,9 @@
 # @atlasauth/capacitor changelog
 
+## 0.5.0
+
+- `onRefreshFailure` option on the session manager (needs `@atlasauth/js` 0.59.0).
+
 ## 0.4.1
 
 - Imports the policy viewer from @atlasauth/js/policy-dom (@atlasauth/js 0.55.0).

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createHmac } from 'node:crypto';
 import { createAtlasClient } from './index';
+import { verifySignatureProfile } from './app-events';
 import { verifyStandardWebhook } from '../webhooks';
 
 const SECRET = 'sk_test_placeholder_not_a_real_key';
@@ -73,5 +74,61 @@ describe('verifyStandardWebhook', () => {
     // The secret is the base64 AFTER whsec_, never the literal string.
     const literal = `v1,${createHmac('sha256', secret).update(`evt_1.${ts}.${body}`).digest('base64')}`;
     expect(verifyStandardWebhook({ body, headers: headers(literal), secret, now }).verified).toBe(false);
+  });
+});
+
+describe('appEvents: users, subscriptions, delivery log and signature profiles', () => {
+  it('calls the right paths', async () => {
+    const { impl, calls } = mockFetch({});
+    const c = client(impl);
+    await c.appEvents.publish({ user_id: 'user_1', client_id: 'oac_1', type: 'sale.created', data: {}, metadata: { storefront_id: 'a' } });
+    await c.appEvents.userEndpoints.create('user_1', { url: 'https://hooks.example.com/u', filters: { metadata: [{ path: 'storefront_id', equals: 'a' }] } });
+    await c.appEvents.userEndpoints.replay('user_1', 'wh_1', { since: 'failing_since' });
+    await c.appEvents.listForUser('user_1', { type: 'sale.created' });
+    await c.appEvents.userEventTypes('user_1');
+    await c.appEvents.userEndpoints.revealSecret('user_1', 'wh_1');
+    await c.appEvents.userEndpoints.redeliver('user_1', 'wh_1', 'whd_1');
+    await c.appEvents.subscriptions.log('oac_1', 'wh_2').ackDlq(['whd_1']);
+    await c.appEvents.clientWebhook('oac_1').replay({ since: 'failing_since' });
+    await c.appEvents.subscriptions.create('oac_1', { user_id: 'user_1', url: 'https://hooks.example.com/s' });
+    await c.appEvents.subscriptions.delete('oac_1', 'wh_2');
+    await c.appEvents.subscriptions.log('oac_1', 'wh_2').redeliver('whd_1');
+    await c.appEvents.clientWebhook('oac_1').deliveries({ status: 'failed' });
+    await c.appEvents.clientWebhook('oac_1').requeueDlq(['whd_1']);
+    await c.appEvents.signatureProfiles.create({ name: 'p', signature_header: 'X-Receiver-Signature' });
+    await c.appEvents.signatureProfiles.preview('p', { type: 'sale.created' });
+    expect(calls.map((x) => `${x.method} ${x.url.replace(API_URL, '')}`)).toEqual([
+      'POST /v1/app_events',
+      'POST /v1/users/user_1/app_webhook_endpoints',
+      'POST /v1/users/user_1/app_webhook_endpoints/wh_1/replay',
+      'GET /v1/users/user_1/app_events?type=sale.created',
+      'GET /v1/users/user_1/app_event_types',
+      'POST /v1/users/user_1/app_webhook_endpoints/wh_1/reveal_secret',
+      'POST /v1/users/user_1/app_webhook_endpoints/wh_1/deliveries/whd_1/redeliver',
+      'POST /v1/oauth_clients/oac_1/webhook_subscriptions/wh_2/dlq/ack',
+      'POST /v1/oauth_clients/oac_1/webhook/replay',
+      'POST /v1/oauth_clients/oac_1/webhook_subscriptions',
+      'DELETE /v1/oauth_clients/oac_1/webhook_subscriptions/wh_2',
+      'POST /v1/oauth_clients/oac_1/webhook_subscriptions/wh_2/deliveries/whd_1/redeliver',
+      'GET /v1/oauth_clients/oac_1/webhook/deliveries?status=failed',
+      'POST /v1/oauth_clients/oac_1/webhook/dlq/requeue',
+      'POST /v1/webhook_signature_profiles',
+      'POST /v1/webhook_signature_profiles/p/preview',
+    ]);
+    expect(JSON.parse(calls[0]!.body as string)).toMatchObject({ client_id: 'oac_1', metadata: { storefront_id: 'a' } });
+  });
+
+  it('verifies a delivery under each signature profile scheme', () => {
+    const secret = 'whsec_0123456789abcdef0123456789abcdef';
+    const body = '{"id":"evt_1"}';
+    const t = 1_700_000_000;
+    const hex = (m: string) => createHmac('sha256', secret).update(m).digest('hex');
+    const now = new Date((t + 5) * 1000);
+    expect(verifySignatureProfile({ scheme: 't_v1_hex', header: `t=${t},v1=${hex(`${t}.${body}`)}`, body, secret, now })).toBe(true);
+    expect(verifySignatureProfile({ scheme: 't_v1_hex', header: `t=${t},v1=${hex(`${t}.${body}`)}`, body: `${body} `, secret, now })).toBe(false);
+    expect(verifySignatureProfile({ scheme: 't_v1_hex', header: `t=${t},v1=${hex(`${t}.${body}`)}`, body, secret, now: new Date((t + 1000) * 1000) })).toBe(false);
+    expect(verifySignatureProfile({ scheme: 'hex_body', header: hex(body), body, secret })).toBe(true);
+    expect(verifySignatureProfile({ scheme: 'sha256_hex_body', header: `sha256=${hex(body)}`, body, secret })).toBe(true);
+    expect(verifySignatureProfile({ scheme: 'hex_body', header: 'deadbeef', body, secret })).toBe(false);
   });
 });

@@ -165,7 +165,7 @@ export type WebhookDataApiKey = {
     id?: string | null;
     [key: string]: unknown;
   } | null;
-  /** `sign_out_everywhere` when the key ends with its user's sign-out everywhere. */
+  /** `sign_out_everywhere` when the key ends with its user's sign-out everywhere, `any_sessions_revoked` when it ends with any of their session revocations. */
   dies_with?: string | null;
   /** How the key authenticates: a shared secret, or a key pair whose private key only the holder has. */
   credential?: "secret" | "key_pair";
@@ -1441,7 +1441,7 @@ export type WebhookDataMessageFailure = {
   [key: string]: unknown;
 };
 
-/** An address, number or device was added to the suppression list. */
+/** An address, number or device was added to the suppression list. `category` is the message category the entry covers (null: every category), set when a recipient texts STOP. */
 export type WebhookDataMessageSuppression = {
   object: "message_suppression";
   id: string;
@@ -1450,6 +1450,7 @@ export type WebhookDataMessageSuppression = {
   reason: string;
   source?: string;
   message_id?: string | null;
+  category?: string | null;
   /** At (epoch ms). */
   at?: number;
   [key: string]: unknown;
@@ -1520,6 +1521,8 @@ export type WebhookDataOAuthClientLifecycle = {
   changed?: string[];
   /** When the previous secret stops working (secret_rotated) (epoch ms), or null. */
   previous_valid_until?: number | null;
+  /** created events only: how the client came to exist. `open` is an unauthenticated dynamic registration; `initial_access_token` used a registration token. */
+  registration_source?: "open" | "initial_access_token" | "backend_api" | "import";
   /** At (epoch ms). */
   at?: number;
   [key: string]: unknown;
@@ -1552,18 +1555,26 @@ export type WebhookDataOAuthPublisher = {
 export type WebhookDataOAuthTokensRevoked = {
   object: "oauth_tokens_revocation";
   /** The OAuth client's public client_id. */
-  client_id: string;
+  client_id: string | null;
   user_id: string;
   /** The Grant Management grant_id the family was issued under, or null. */
   grant_id: string | null;
-  /** The refresh-token family; the `fid` claim of every access token minted from it. */
-  family_id: string;
+  /** The refresh-token family; the `fid` claim of every access token minted from it. Null when one access token was revoked on its own (see `access_token_jtis`). */
+  family_id: string | null;
+  /** Whole-client cut-offs (no family, no jti): the scopes the cut-off applies to; null means every token of the client. Revoke the client's tokens issued at or before `revoked_at` that hold one of them. */
+  scopes?: string[] | null;
+  /** Single access token revocations: the API identifier the token was issued for. */
+  resource_server?: string | null;
+  /** Single access token revocations: the resource server's Atlas id, when the audience names one. */
+  resource_server_id?: string | null;
+  /** Single access token revocations: the token's `exp` claim (epoch seconds). */
+  exp?: number | null;
   /** The API (resource server identifier) the family was issued for, or null. */
   audience: string | null;
   /** Single access tokens (their `jti`) revoked on their own; empty when the whole family ended. */
   access_token_jtis: string[];
-  /** refresh_token_reuse: a rotated refresh token was replayed; client_revoked: the client called /oauth2/revoke; admin_revoked / user_revoked: the grant was ended by an operator or the user. */
-  reason: "refresh_token_reuse" | "client_revoked" | "admin_revoked" | "user_revoked" | "grant_revoked" | "logout";
+  /** client_level_lowered: the client's level (certified, verified) dropped and this family held a scope gated on the old level; refresh_token_reuse: a rotated refresh token was replayed; client_revoked: the client called /oauth2/revoke; admin_revoked / user_revoked: the grant was ended by an operator or the user. */
+  reason: "refresh_token_reuse" | "client_revoked" | "client_level_lowered" | "admin_revoked" | "user_revoked" | "grant_revoked" | "logout";
   /** When the family ended (epoch ms). */
   revoked_at: number;
   [key: string]: unknown;
@@ -2341,6 +2352,16 @@ export type WebhookDataUser = {
   banned: boolean;
   /** When the ban lifts (epoch ms), or null. */
   ban_expires_at: number | null;
+  /** A soft restriction stands (the person can still sign in). */
+  restricted?: boolean;
+  /** The soft restriction: your reason code, the person-readable public_reason, who set it and when it began (epoch ms). Null when none. */
+  restriction?: {
+    reason?: string | null;
+    public_reason?: string | null;
+    set_by?: string | null;
+    since?: number;
+    [key: string]: unknown;
+  } | null;
   /** One account state, the same value as the ID token's account_status: banned (an active ban; deactivation by SCIM, directory sync or a workflow is a ban), suspended (a lock, suspension directive or sign-in lockout is in force), else active. */
   status: "active" | "suspended" | "banned";
   /** Created (epoch ms). */
@@ -2454,6 +2475,16 @@ export type WebhookDataUserDeleted = {
   banned: boolean;
   /** When the ban lifts (epoch ms), or null. */
   ban_expires_at: number | null;
+  /** A soft restriction stands (the person can still sign in). */
+  restricted?: boolean;
+  /** The soft restriction: your reason code, the person-readable public_reason, who set it and when it began (epoch ms). Null when none. */
+  restriction?: {
+    reason?: string | null;
+    public_reason?: string | null;
+    set_by?: string | null;
+    since?: number;
+    [key: string]: unknown;
+  } | null;
   /** One account state, the same value as the ID token's account_status: banned (an active ban; deactivation by SCIM, directory sync or a workflow is a ban), suspended (a lock, suspension directive or sign-in lockout is in force), else active. */
   status: "active" | "suspended" | "banned";
   /** Created (epoch ms). */
@@ -2992,9 +3023,11 @@ export type AtlasWebhookEvent =
   | AtlasWebhookEnvelope<"user.required_action_cleared", WebhookDataRequiredAction>
   | AtlasWebhookEnvelope<"user.required_action_completed", WebhookDataRequiredAction>
   | AtlasWebhookEnvelope<"user.required_action_requested", WebhookDataRequiredAction>
+  | AtlasWebhookEnvelope<"user.restricted", WebhookDataUser>
   | AtlasWebhookEnvelope<"user.sessions_revoked", WebhookDataUserSessionsRevoked>
   | AtlasWebhookEnvelope<"user.suspended", WebhookDataDirective>
   | AtlasWebhookEnvelope<"user.unbanned", WebhookDataUser>
+  | AtlasWebhookEnvelope<"user.unrestricted", WebhookDataUser>
   | AtlasWebhookEnvelope<"user.unsuspended", WebhookDataUserUnsuspended>
   | AtlasWebhookEnvelope<"user.updated", WebhookDataUser>
   | AtlasWebhookEnvelope<"waitlist_entry.created", WebhookDataWaitlistEntry>
@@ -3327,9 +3360,11 @@ export const ATLAS_WEBHOOK_EVENT_TYPES = [
   "user.required_action_cleared",
   "user.required_action_completed",
   "user.required_action_requested",
+  "user.restricted",
   "user.sessions_revoked",
   "user.suspended",
   "user.unbanned",
+  "user.unrestricted",
   "user.unsuspended",
   "user.updated",
   "waitlist_entry.created",

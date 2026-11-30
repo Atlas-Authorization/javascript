@@ -55,8 +55,17 @@ export interface Connection {
   /** While a rotation's overlap window is open: when the replaced version stops being accepted. */
   previous_valid_until: number | null;
   allowed_methods: ConnectionRelayMethod[];
+  /** The forward proxy relayed calls leave through, or null (they leave directly). The credential is never returned. */
+  egress_proxy: { url: string; has_credential: boolean } | null;
   created_at: number;
   updated_at: number;
+}
+
+/** The forward proxy a connection's relayed calls leave through (an `http(s)` host that is public; the call is tunnelled with CONNECT). */
+export interface ConnectionEgressProxyInput {
+  url: string;
+  /** `user:password` for Proxy-Authorization, sealed and never returned. `null` drops it; omit to keep the stored one. */
+  credential?: string | null;
 }
 
 export interface CreateConnectionBody {
@@ -71,6 +80,8 @@ export interface CreateConnectionBody {
   host_params?: Record<string, string>;
   /** Relay verbs this connection may use; GET, HEAD and POST unless set. */
   allowed_methods?: ConnectionRelayMethod[];
+  /** Send relayed calls through a registered egress proxy, so the provider sees its address. */
+  egress_proxy?: ConnectionEgressProxyInput;
 }
 
 export interface UpdateConnectionBody {
@@ -83,6 +94,10 @@ export interface UpdateConnectionBody {
   host_params?: Record<string, string>;
   shared_by_user_id?: string;
   allowed_methods?: ConnectionRelayMethod[];
+  /** OAuth connections: extra named credentials (an app API key next to the token), `{ api_key: '...' }`; `null` removes one. Returned by `tokens.get` under `credentials`. */
+  credentials?: Record<string, string | null>;
+  /** A proxy to send relayed calls through; `null` removes it. */
+  egress_proxy?: ConnectionEgressProxyInput | null;
 }
 
 export interface ListConnectionsParams extends CursorParams {
@@ -125,7 +140,7 @@ export interface ConnectionToken {
   metadata: Record<string, string>;
   token_response: Record<string, unknown>;
   /** Further credentials by name (Slack: `user`). */
-  credentials: Record<string, { access_token: string; expires_at: number | null; scopes: string[] }>;
+  credentials: Record<string, { access_token: string; expires_at: number | null; scopes: string[]; needs_reauth?: boolean }>;
   external_id: string | null;
   environment: ConnectionEnvironment;
   host_params: Record<string, string>;
@@ -325,6 +340,8 @@ export interface ConnectionOAuthClient {
   environment: ConnectionEnvironment;
   client_id: string;
   has_secret: true;
+  /** Whether the client carries extra named credentials (an app API key). */
+  has_extra_credentials?: boolean;
   scopes: string[];
   host_params: Record<string, string>;
   enabled: boolean;
@@ -387,14 +404,85 @@ export interface CompleteConnectionOAuthBody {
   query?: Record<string, string>;
 }
 
+/**
+ * Finish an install that was started outside Atlas (the provider's app redirected to your own install page): no `state`, the
+ * account is named by `external_id`. The code is exchanged with the owner's registered client for exactly that client's
+ * redirect_uri; the same account reconnects the same connection.
+ */
+export interface CompleteExternalInstallBody {
+  code: string;
+  owner: { type: ConnectionOwnerType; id: string };
+  provider: string;
+  /** The provider-side account (installation) the code was issued for. */
+  external_id: string;
+  /** Complete this existing connection instead of finding or creating one by `external_id`. */
+  connection_id?: string;
+  host_params?: Record<string, string>;
+  environment?: ConnectionEnvironment;
+  oauth_client_id?: string;
+  redirect_uri?: string;
+  /** The PKCE verifier your install page used, when it used PKCE. */
+  code_verifier?: string;
+  name?: string;
+  allowed_hosts?: string[];
+  query?: Record<string, string>;
+}
+
+export interface ConnectionAppIngress {
+  object: 'connection_app_ingress';
+  id: string;
+  provider: string;
+  environment: ConnectionEnvironment;
+  oauth_client_id: string | null;
+  scheme: string;
+  /** JSON path in the delivery body to the installation id (a connection's `external_id`). */
+  route_path: string;
+  revoke_path: string | null;
+  revoke_equals: string | null;
+  forward_url: string;
+  /** The one URL to register with the provider app for every installation. */
+  ingress_url: string;
+  options: Record<string, string>;
+  enabled: boolean;
+  last_delivery_at: number | null;
+  created_at: number;
+  updated_at: number;
+  /** Only on create, shown once: verifies the Atlas-signed deliveries sent to `forward_url`. */
+  forward_secret?: string;
+}
+
+export interface CreateConnectionAppIngressBody {
+  provider: string;
+  environment?: ConnectionEnvironment;
+  /** Only connections issued by this owner client are routed. */
+  oauth_client_id?: string | null;
+  scheme: ConnectionWebhookScheme;
+  route_path: string;
+  /** With `revoke_equals`: a body whose value at this path equals it ends the connection (an uninstall notice). */
+  revoke_path?: string | null;
+  revoke_equals?: string | null;
+  forward_url: string;
+  options?: Record<string, string>;
+}
+
+export interface UpdateConnectionAppIngressBody {
+  oauth_client_id?: string | null;
+  route_path?: string;
+  revoke_path?: string | null;
+  revoke_equals?: string | null;
+  forward_url?: string;
+  options?: Record<string, string>;
+  enabled?: boolean;
+}
+
 export interface ConnectionOAuthCompletion {
   object: 'connection_oauth_completion';
   connection: Record<string, unknown>;
   connection_ids: string[];
   created: boolean;
   reconnected_existing: boolean;
-  /** The page the connect was started to return to. */
-  redirect_url: string;
+  /** The page the connect was started to return to; null for an install started outside Atlas. */
+  redirect_url: string | null;
 }
 
 const SKEW_MS = 60_000;
@@ -408,7 +496,7 @@ async function sha256Hex(text: string): Promise<string> {
  * The credential fields of a connection's kind (write-only). api_key `{api_key}`, bearer `{token}`, basic
  * `{username, password}`, custom_header `{value}`, hmac_secret `{secret}`, client_credentials `{client_id,
  * client_secret, token_url...}`, jwt_bearer `{private_key | service_account_json | generate_key | assertion}`,
- * oauth1 `{consumer_key, consumer_secret, token?, token_secret?}` (RSA-SHA1/RSA-SHA256: `{consumer_key, private_key, token?, token_secret?}`), cookie_jar `{cookies: [{name, value, domain, path?, expires?, secure?, http_only?, same_site?}]}`, github_app_installation `{private_key}`.
+ * oauth1 `{consumer_key, consumer_secret, token?, token_secret?}` (RSA-SHA1/RSA-SHA256: `{consumer_key, private_key, token?, token_secret?}`), cookie_jar `{cookies: [{name, value, domain, path?, expires?, secure?, http_only?, same_site?}], bundle?: {...}}` (`bundle`: JSON side-data up to 64 KiB kept with the cookies as one version), github_app_installation `{private_key}`.
  * The kind's non-secret settings may ride along or go in `config`.
  */
 export interface SetConnectionCredentialsBody {
@@ -426,10 +514,12 @@ export interface RotateConnectionCredentialsBody extends SetConnectionCredential
 export interface ConnectionSecret {
   object: 'connection_secret';
   connection_id: string;
-  kind: 'api_key' | 'bearer' | 'basic' | 'custom_header' | 'hmac_secret';
+  kind: 'api_key' | 'bearer' | 'basic' | 'custom_header' | 'hmac_secret' | 'cookie_jar';
   version: number;
-  /** api_key `{api_key}`, bearer `{token}`, basic `{username, password}`, custom_header `{value}`, hmac_secret `{secret}`. */
+  /** api_key `{api_key}`, bearer `{token}`, basic `{username, password}`, custom_header `{value}`, hmac_secret `{secret}`, cookie_jar `{cookies}` (a JSON string of the cookie list). */
   secret: Record<string, string>;
+  /** cookie_jar: the side-data stored with the cookies (null when none). */
+  bundle?: Record<string, unknown> | null;
   config: Record<string, unknown>;
   expires_at: number | null;
 }
@@ -636,6 +726,15 @@ export function connectionsResource(request: RequestFn) {
       const path = options.organizationId ? `/v1/organizations/${enc(options.organizationId)}/connections/${enc(id)}/secret` : `/v1/connections/${enc(id)}/secret`;
       return request({ method: 'GET', path, query: options.version === undefined ? undefined : { version: String(options.version) } });
     },
+    /**
+     * `secret` as a conditional read: pass the `etag` of the version you hold and an unchanged credential answers
+     * `{ not_modified: true }` with no body (audited in aggregate, like token reads). A changed one returns the credential and its new ETag.
+     */
+    async secretIfChanged(id: string, options: { etag?: string; organizationId?: string } = {}): Promise<{ not_modified: true; etag: string | null } | { not_modified: false; etag: string | null; secret: ConnectionSecret }> {
+      const path = options.organizationId ? `/v1/organizations/${enc(options.organizationId)}/connections/${enc(id)}/secret` : `/v1/connections/${enc(id)}/secret`;
+      const r = await request<{ status: number; etag: string | null; data?: ConnectionSecret }>({ method: 'GET', path, conditional: true, headers: options.etag ? { 'if-none-match': options.etag } : undefined });
+      return r.status === 304 || !r.data ? { not_modified: true, etag: r.etag } : { not_modified: false, etag: r.etag, secret: r.data };
+    },
     /** Have Atlas sign a request with an oauth1 connection (needs `connections:sign`). */
     oauth1Sign(id: string, body: { method?: string; url: string; body?: string; content_type?: string }): Promise<ConnectionSignature> {
       return request({ method: 'POST', path: `/v1/connections/${enc(id)}/oauth1/sign`, body });
@@ -658,9 +757,27 @@ export function connectionsResource(request: RequestFn) {
         return request({ method: 'DELETE', path: `/v1/connections/${enc(id)}/webhook_endpoints/${enc(endpointId)}` });
       },
     },
+    /** App-level ingress: one URL per provider app, verified with the app's client secret, routed to a connection by a body path. */
+    appIngress: {
+      create(body: CreateConnectionAppIngressBody): Promise<ConnectionAppIngress> {
+        return request({ method: 'POST', path: '/v1/connection_app_ingress', body });
+      },
+      list(params: { provider?: string } = {}): Promise<ListPage<ConnectionAppIngress>> {
+        return request({ method: 'GET', path: '/v1/connection_app_ingress', query: { ...params } });
+      },
+      get(id: string): Promise<ConnectionAppIngress> {
+        return request({ method: 'GET', path: `/v1/connection_app_ingress/${enc(id)}` });
+      },
+      update(id: string, body: UpdateConnectionAppIngressBody): Promise<ConnectionAppIngress> {
+        return request({ method: 'PATCH', path: `/v1/connection_app_ingress/${enc(id)}`, body });
+      },
+      delete(id: string): Promise<void> {
+        return request({ method: 'DELETE', path: `/v1/connection_app_ingress/${enc(id)}` });
+      },
+    },
     oauthClients: {
-      /** `POST /v1/connections/oauth/complete`: forward the code and state your own redirect page received. */
-      complete(body: CompleteConnectionOAuthBody): Promise<ConnectionOAuthCompletion> {
+      /** `POST /v1/connections/oauth/complete`: forward the code and state your own redirect page received, or (no state) finish an install started outside Atlas. */
+      complete(body: CompleteConnectionOAuthBody | CompleteExternalInstallBody): Promise<ConnectionOAuthCompletion> {
         return request({ method: 'POST', path: '/v1/connections/oauth/complete', body });
       },
       set(body: SetConnectionOAuthClientBody): Promise<ConnectionOAuthClient> {

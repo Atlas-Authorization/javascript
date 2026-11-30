@@ -31,6 +31,32 @@ export interface VaultObjectVersion {
   created_at: number;
 }
 
+/** An envelope-encryption data key: encrypt locally with it, keep only the wrapped copy. */
+export interface VaultDataKey {
+  object: 'vault_data_key';
+  id: string;
+  name: string | null;
+  key_context: Record<string, string>;
+  /** `atlas`, or the customer KMS wrapping the key. */
+  key_provider: string;
+  created_at: number;
+  rewrapped_at: number | null;
+  revoked_at: number | null;
+}
+
+export interface VaultDataKeyWrapped extends VaultDataKey {
+  /** The data key wrapped by the instance key (or your KMS key). Opaque; store it beside the data it encrypts. */
+  wrapped_key: string;
+}
+
+export interface VaultDataKeyCreated extends VaultDataKeyWrapped {
+  algorithm: 'AES-256-GCM';
+  /** The 256-bit key, base64. Shown once; never stored by Atlas. */
+  plaintext_key: string;
+}
+
+export type UnwrapVaultDataKeyBody = { key_context: Record<string, string> } & ({ wrapped_key: string; id?: never } | { id: string; wrapped_key?: never });
+
 export interface CreateVaultObjectBody {
   name: string;
   /** Up to 64 KiB. */
@@ -92,6 +118,34 @@ export function vaultResource(request: RequestFn) {
     },
     delete(id: string): Promise<{ object: 'vault_object.deleted'; id: string; deleted: boolean }> {
       return request({ method: 'DELETE', path: `/v1/vault/objects/${enc(id)}` });
+    },
+    /**
+     * Envelope encryption done by you: mint a data key, encrypt locally with `plaintext_key`, cache it, and keep only
+     * `wrapped_key` beside the ciphertext. Unwrap (audited) when the cache is cold; a wrapped key still unwraps after
+     * the instance key rotates.
+     */
+    dataKeys: {
+      /** Not idempotent on purpose: the plaintext key is never replayed, so a retry mints a new key. */
+      create(body: { key_context: Record<string, string>; name?: string }): Promise<VaultDataKeyCreated> {
+        return request({ method: 'POST', path: '/v1/vault/data_keys', body });
+      },
+      unwrap(body: UnwrapVaultDataKeyBody): Promise<{ object: 'vault_data_key_plaintext'; id: string; plaintext_key: string }> {
+        return request({ method: 'POST', path: '/v1/vault/data_keys/unwrap', body });
+      },
+      list(params: CursorParams = {}): Promise<CursorPage<VaultDataKey>> {
+        return request({ method: 'GET', path: '/v1/vault/data_keys', query: { ...params } });
+      },
+      get(id: string): Promise<VaultDataKey> {
+        return request({ method: 'GET', path: `/v1/vault/data_keys/${enc(id)}` });
+      },
+      /** A new `wrapped_key` for the same data key under the key in force now. */
+      rewrap(id: string, body: { key_context: Record<string, string> }): Promise<VaultDataKeyWrapped> {
+        return request({ method: 'POST', path: `/v1/vault/data_keys/${enc(id)}/rewrap`, body });
+      },
+      /** Stops the key unwrapping. */
+      revoke(id: string): Promise<VaultDataKey> {
+        return request({ method: 'DELETE', path: `/v1/vault/data_keys/${enc(id)}` });
+      },
     },
     /** Bring your own AWS KMS, Google Cloud KMS or Azure Key Vault key for new versions. */
     keyProvider: {

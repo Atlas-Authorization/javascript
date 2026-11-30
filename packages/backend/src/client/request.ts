@@ -158,6 +158,8 @@ export interface RequestOptions {
   strict?: boolean;
   /** Extra request headers. */
   headers?: Record<string, string>;
+  /** A conditional GET: 304 is not an error, and the result is `{ status, etag, data }` (`data` is undefined on a 304). */
+  conditional?: boolean;
 }
 
 /** Serialize a query object to a string, dropping null/undefined, spreading arrays. */
@@ -271,7 +273,7 @@ export function createKeyedRequest(key: string, config: KeyedRequestConfig): Req
           attempt--; // a reset retry does not use up the status-retry budget
           continue;
         }
-        if (response.ok) break;
+        if (response.ok || (options.conditional && response.status === 304)) break;
         const wait = retryDelay(retryPolicy, attempt, response.status, options.method, Boolean(options.idempotencyKey), response.headers?.get?.('retry-after'));
         if (wait === undefined) {
           const err = await toApiError(response);
@@ -299,6 +301,12 @@ export function createKeyedRequest(key: string, config: KeyedRequestConfig): Req
           config.onUnknownFields({ method: options.method, path: options.path, fields });
         }
       }
+    }
+
+    if (options.conditional) {
+      const etag = response.headers?.get?.('etag') ?? null;
+      const body = response.status === 304 ? '' : await response.text();
+      return { status: response.status, etag, data: body ? JSON.parse(body) : undefined } as T;
     }
 
     // 204 and other empty bodies: nothing to parse.

@@ -59,7 +59,25 @@ export interface AccessTokenClaims {
   permissions?: string[];
   cnf?: { jkt?: string; 'x5t#S256'?: string };
   token_use?: string;
+  /** The refresh-token family the token belongs to (a family that ended is on the revocation feed). */
+  fid?: string;
+  /** The unified grant the token was issued under: the user's consent for the app, or its Grant Management grant (`gnt_…`). */
+  grant_id?: string;
   [claim: string]: unknown;
+}
+
+/**
+ * The grant a user access token was issued under, read from its claims with no call to Atlas: the `grant_id` and the
+ * grant metadata the app or the API asked to carry (each `grant_<key>` claim, returned under its bare `<key>`).
+ * Null when the token names no grant (a machine token, or a user with no consent).
+ */
+export function grantOfAccessToken(claims: AccessTokenClaims): { id: string; metadata: Record<string, unknown> } | null {
+  if (typeof claims.grant_id !== 'string') return null;
+  const metadata: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(claims)) {
+    if (name.startsWith('grant_') && name !== 'grant_id') metadata[name.slice('grant_'.length)] = value;
+  }
+  return { id: claims.grant_id, metadata };
 }
 
 export interface ResourceRequestLike {
@@ -270,6 +288,12 @@ export interface AccessTokenVerifierOptions {
    * The worst-case window is the poll interval plus the time to your next poll.
    */
   revocation?: boolean | OAuthTokenRevocationOptions;
+  /**
+   * Instead of polling, refuse tokens a revocation stream already reported: pass `createRevocationMirror(...).accessTokens`.
+   * A token whose `jti` (one access token revoked, an `access_token` frame) or `fid` (its family ended) is on the list is refused.
+   * Combine with `revocation` or use alone; the stream can be the only source.
+   */
+  denyList?: { isRevoked(claims: { jti?: unknown; fid?: unknown; azp?: unknown; iat?: unknown; scope?: unknown }): boolean };
   /** A secret key with `resource_servers:read`, for `revocation`. */
   secretKey?: string;
   /** The Atlas id of your resource server, for `revocation`; default: found by `audience`. */
@@ -623,9 +647,10 @@ export function createAccessTokenVerifier(
       }
     }
 
+    if (options.denyList?.isRevoked(claims as { jti?: unknown; fid?: unknown; azp?: unknown; iat?: unknown; scope?: unknown })) return fail(401, 'invalid_token', 'The access token has been revoked.');
     // Revoked token families and single tokens (the polled feed): no call per request.
     if (revocationLists.length > 0) {
-      const revoked = await Promise.all(revocationLists.map((l) => l.isRevoked(claims as { fid?: unknown; jti?: unknown; azp?: unknown; iat?: unknown })));
+      const revoked = await Promise.all(revocationLists.map((l) => l.isRevoked(claims as { fid?: unknown; jti?: unknown; azp?: unknown; iat?: unknown; scope?: unknown })));
       if (revoked.some(Boolean)) return fail(401, 'invalid_token', 'The access token has been revoked.');
       if (revocationLists.some((l) => l.unavailable())) return fail(401, 'invalid_token', 'Token revocation status is unavailable right now.');
     }

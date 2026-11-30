@@ -21,6 +21,7 @@ import {
   resolveFrontendApi,
   serializeNativeSession,
   type NativeSession,
+  type NativeSessionManagerOptions,
 } from '@atlasauth/js';
 import { createInMemoryTokenStorage, type TokenStorage } from './storage';
 
@@ -46,6 +47,8 @@ export interface NativeSessionOptions {
   fetchImpl?: typeof fetch;
   /** Injectable clock, epoch ms. Defaults to `Date.now`. */
   now?: () => number;
+  /** Told why a refresh did not rotate the session: `ended: true` = signed out for good, `false` = keep it and retry. */
+  onRefreshFailure?: NativeSessionManagerOptions['onRefreshFailure'];
 }
 
 /**
@@ -76,6 +79,7 @@ export async function createNativeSessionManager(
     initial,
     fetchImpl: options.fetchImpl,
     now: options.now,
+    onRefreshFailure: options.onRefreshFailure,
     // Fire-and-forget: the store may be async, and a write failure must not
     // break the live session (the server still accepts the in-memory token).
     persist: (session: NativeSession) => {
@@ -92,5 +96,5 @@ export async function clearNativeSession(
   await storage.remove(sessionKey);
 }
 
-export { NativeSessionManager, type NativeSession } from '@atlasauth/js';
-export { exchangeForSession, refreshNativeSession } from '@atlasauth/js';
+export { NativeSessionManager, type NativeSession, type NativeRefreshResult } from '@atlasauth/js';
+export { exchangeForSession, refreshNativeSession, refreshNativeSessionResult } from '@atlasauth/js';

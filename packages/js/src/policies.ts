@@ -62,6 +62,10 @@ export interface PolicyAcceptance {
   /** How long the document was open, in ms (client-attested evidence). */
   view_ms?: number;
   locale?: string;
+  /** Your own record this acceptance is for (an application or order id, at most 200 characters): look acceptances up by it from your backend. */
+  reference_id?: string;
+  /** Small context stored with the acceptance (at most 2 KB as JSON). */
+  context?: Record<string, unknown>;
 }
 
 export interface PolicyStanding {
@@ -123,7 +127,7 @@ export interface ShownPolicy {
 export function buildPolicyAcceptances(
   shown: ReadonlyArray<ShownPolicy | PublicPolicy | PendingPolicy>,
   evidence: Record<string, { scrolledToEnd?: boolean; viewMs?: number }> = {},
-  opts: { locale?: string } = {},
+  opts: { locale?: string; referenceId?: string; context?: Record<string, unknown> } = {},
 ): PolicyAcceptance[] {
   return shown.map((p) => {
     const key = ('key' in p && typeof p.key === 'string' ? p.key : undefined) ?? (p as { policy?: string }).policy ?? '';
@@ -139,6 +143,8 @@ export function buildPolicyAcceptances(
       ...(e.scrolledToEnd !== undefined ? { scrolled_to_end: e.scrolledToEnd } : {}),
       ...(e.viewMs !== undefined ? { view_ms: Math.max(0, Math.round(e.viewMs)) } : {}),
       ...(opts.locale ? { locale: opts.locale } : {}),
+      ...(opts.referenceId ? { reference_id: opts.referenceId } : {}),
+      ...(opts.context ? { context: opts.context } : {}),
     };
   });
 }

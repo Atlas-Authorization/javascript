@@ -91,6 +91,10 @@ export interface PolicyAcceptance {
   scrolled_to_end: boolean | null;
   view_ms: number | null;
   locale: string | null;
+  /** The record of yours the acceptance was made for (an application or order id), or null. */
+  reference_id: string | null;
+  /** The context sent with the acceptance ({} when none). */
+  context: Record<string, unknown>;
   ip: string | null;
   user_agent: string | null;
   accepted_at: number;
@@ -155,6 +159,8 @@ export interface ListPolicyAcceptancesParams {
   version?: string;
   /** `accepted` (default), `withdrawn` or `all`. */
   status?: 'accepted' | 'withdrawn' | 'all';
+  /** Only acceptances tied to this record of yours: acceptance of version 3 for application X is retrievable by X. */
+  reference_id?: string;
   limit?: number;
   starting_after?: string;
 }

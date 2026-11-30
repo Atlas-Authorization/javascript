@@ -32,6 +32,30 @@ export interface RedeemTicketBody {
   for_user?: string;
   /** The organization it is for (matched against `bound_org`). */
   for_org?: string;
+  /**
+   * Redeem only when the ticket's `payload.path` equals `path`. A mismatch is a 403 `PAYLOAD_MISMATCH` and the ticket
+   * is NOT consumed, so it can still be redeemed where it belongs.
+   */
+  expect?: { path?: string };
+}
+
+export interface PeekTicketBody {
+  /** The `tkt_…` secret. */
+  ticket: string;
+  for_user?: string;
+  for_org?: string;
+}
+
+/** A look at a ticket that did not consume it. */
+export interface TicketPeek<P = unknown> {
+  object: 'ticket_peek';
+  id: string;
+  payload: P;
+  single_use: boolean;
+  /** Epoch milliseconds. */
+  expires_at: number;
+  /** Always true: a ticket that cannot be redeemed is an error instead. */
+  redeemable: true;
 }
 
 export interface TicketRedemption<P = unknown> {
@@ -51,10 +75,14 @@ export function ticketsResource(request: RequestFn) {
     },
     /**
      * Redeem a ticket server-to-server. Unknown, expired or used tickets are a
-     * 404; a binding mismatch is a 403.
+     * 404; a binding mismatch, or a payload that is not what `expect` names, is a 403 (the latter does not consume it).
      */
     redeem<P = unknown>(body: RedeemTicketBody): Promise<TicketRedemption<P>> {
       return request({ method: 'POST', path: '/v1/tickets/redeem', body });
+    },
+    /** Read a ticket's payload without consuming it. Unknown, expired or used tickets are a 404; a binding mismatch a 403. */
+    peek<P = unknown>(body: PeekTicketBody): Promise<TicketPeek<P>> {
+      return request({ method: 'POST', path: '/v1/tickets/peek', body });
     },
   };
 }

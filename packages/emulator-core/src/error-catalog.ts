@@ -396,6 +396,14 @@ export const ERROR_CATALOG: Record<string, { status: number; title: string }> = 
     "status": 422,
     "title": "Email delivery not configured"
   },
+  "SMS_DELIVERY_NOT_CONFIGURED": {
+    "status": 422,
+    "title": "SMS delivery not configured"
+  },
+  "SMS_SEND_FAILED": {
+    "status": 502,
+    "title": "SMS provider refused the message"
+  },
   "FROM_DOMAIN_NOT_VERIFIED": {
     "status": 422,
     "title": "From domain not verified"
@@ -503,6 +511,10 @@ export const ERROR_CATALOG: Record<string, { status: number; title: string }> = 
   "INSUFFICIENT_SCOPE": {
     "status": 403,
     "title": "Insufficient scope"
+  },
+  "PAYLOAD_MISMATCH": {
+    "status": 403,
+    "title": "Ticket payload mismatch"
   },
   "PARTNER_LINK_UNAVAILABLE": {
     "status": 401,

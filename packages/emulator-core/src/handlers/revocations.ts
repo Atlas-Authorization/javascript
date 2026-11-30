@@ -18,7 +18,7 @@ const KIND: Record<string, string> = {
   'user.deactivated': 'user',
   'user.locked': 'user',
 };
-const KINDS = [...new Set(Object.values(KIND))];
+const KINDS = [...new Set([...Object.values(KIND), 'access_token', 'client'])];
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
 
 export const endActor = (type: string | null | undefined, id: string | null | undefined): Obj | null => (type ? { type, id: id ?? null } : null);
@@ -105,7 +105,16 @@ function frameOf(ev: { id: string; type: string; created_at: number; payload: Ob
   switch (kind) {
     case 'session': return { ...base, user_id: str(d.user_id), ids: { session_id: str(d.id) }, reason: str(d.reason), revoked_at: d.revoked_at ?? ev.created_at };
     case 'user_sessions': return { ...base, user_id: str(d.user_id), ids: { kept_session_id: str(d.kept_session_id) }, reason: str(d.reason), sessions_revoked: d.sessions_revoked ?? 0, kept_session_id: str(d.kept_session_id), revoked_at: d.sessions_revoked_at ?? ev.created_at };
-    case 'token_family': return { ...base, user_id: str(d.user_id), ids: { family_id: str(d.family_id), grant_id: str(d.grant_id), client_id: str(d.client_id) }, reason: str(d.reason), revoked_at: d.revoked_at ?? ev.created_at };
+    case 'token_family': {
+      const jtis = Array.isArray(d.access_token_jtis) ? d.access_token_jtis.filter((j: unknown): j is string => typeof j === 'string' && j !== '') : [];
+      if (str(d.family_id) === null && jtis.length > 0) {
+        return { ...base, kind: 'access_token', user_id: str(d.user_id), ids: { jti: jtis[0], resource_server: str(d.resource_server) ?? str(d.audience), resource_server_id: str(d.resource_server_id), client_id: str(d.client_id), grant_id: str(d.grant_id) }, reason: str(d.reason), exp: typeof d.exp === 'number' ? d.exp : null, revoked_at: d.revoked_at ?? ev.created_at };
+      }
+      if (str(d.family_id) === null && str(d.client_id) !== null) {
+        return { ...base, kind: 'client', user_id: null, ids: { client_id: str(d.client_id) }, reason: str(d.reason), scopes: Array.isArray(d.scopes) ? d.scopes : null, revoked_at: d.revoked_at ?? ev.created_at };
+      }
+      return { ...base, user_id: str(d.user_id), ids: { family_id: str(d.family_id), grant_id: str(d.grant_id), client_id: str(d.client_id) }, reason: str(d.reason), revoked_at: d.revoked_at ?? ev.created_at };
+    }
     case 'grant': return { ...base, user_id: str(d.user_id), ids: { grant_id: str(d.id), client_id: str(d.client_id) }, reason: str(d.reason) ?? 'grant_revoked', revoked_at: ev.created_at };
     case 'api_key': return { ...base, user_id: d.subject_type === 'user' ? str(d.subject_id) : null, ids: { api_key_id: str(d.id), subject_id: str(d.subject_id), organization_id: str(d.organization_id) }, reason: str(d.end_reason) ?? str(d.revoked_reason), revoked_at: d.revoked_at ?? ev.created_at };
     case 'machine': return { ...base, user_id: str(d.owner_user_id), ids: { machine_id: str(d.id), organization_id: str(d.organization_id) }, reason: str(d.revoked_reason) ?? str(d.reason), revoked_at: d.ended_at ?? ev.created_at };

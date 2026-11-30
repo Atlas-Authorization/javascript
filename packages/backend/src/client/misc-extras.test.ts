@@ -191,6 +191,15 @@ describe('tickets', () => {
     expect(last().json).toEqual({ ticket: 'tkt_abc', for_user: 'user_1' });
     expect(r.payload.a).toBe(1);
   });
+
+  it('redeems with an expectation and peeks', async () => {
+    const { atlas, last } = setup({ object: 'ticket_peek', id: 'tkt_id', payload: { path: '/launch' }, redeemable: true });
+    await atlas.tickets.redeem({ ticket: 'tkt_abc', expect: { path: '/launch' } });
+    expect(last().json).toEqual({ ticket: 'tkt_abc', expect: { path: '/launch' } });
+    const p = await atlas.tickets.peek<{ path: string }>({ ticket: 'tkt_abc' });
+    expect(last().url).toBe(`${API_URL}/v1/tickets/peek`);
+    expect(p.payload.path).toBe('/launch');
+  });
 });
 
 describe('testMode', () => {

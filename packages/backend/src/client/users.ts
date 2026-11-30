@@ -3,6 +3,23 @@ import { enc, type RequestFn } from './request';
 import type { ImportedMfa } from './mfa-factors';
 import type { CursorPage, CursorParams, DeletedObject, ListPage, Metadata } from './types';
 
+/** A user's soft restriction (see `UsersResource.restrict`). */
+export interface UserRestriction {
+  reason: string | null;
+  public_reason: string | null;
+  set_by: string | null;
+  /** Epoch ms the restriction began (kept when its reasons change). */
+  since: number;
+}
+
+/** The body of `UsersResource.restrict`. */
+export interface RestrictUserBody {
+  /** Why, as a code or short sentence your backend understands (at most 128 characters). Rides the session token. */
+  reason: string;
+  /** What the person may read about it (at most 500 characters). Rides the session token. */
+  public_reason?: string | null;
+}
+
 /** A user as the BAPI serves it. `private_metadata` is never returned. */
 export interface User {
   object: 'user';
@@ -20,6 +37,10 @@ export interface User {
   banned: boolean;
   /** A timed ban's expiry (epoch ms); null for a permanent ban or none. */
   ban_expires_at?: number | null;
+  /** A soft restriction stands: the person can still sign in. See `restriction`. */
+  restricted?: boolean;
+  /** The soft restriction (your `reason` code, the person-readable `public_reason`, who set it and since when in epoch ms), or null. */
+  restriction?: UserRestriction | null;
   locked: boolean;
   /** One account state, as the ID token's `account_status` (deactivation is a ban). Also on user webhooks. */
   status?: 'active' | 'suspended' | 'banned';
@@ -309,6 +330,8 @@ export interface ListUsersParams extends CursorParams {
   /** The provider's own id for the person, e.g. a Discord user id. Needs `provider`. */
   provider_user_id?: string;
   banned?: boolean;
+  /** true = only users under a soft restriction; false = only users who are not. */
+  restricted?: boolean;
   /** true = has at least one verified email; false = has none. */
   email_verified?: boolean;
   /** Only members of this organization. */
@@ -534,6 +557,19 @@ export function usersResource(request: RequestFn) {
     },
     unban(id: string): Promise<User> {
       return request({ method: 'POST', path: `/v1/users/${enc(id)}/unban` });
+    },
+    /**
+     * `POST /v1/users/:id/restrict` — a soft restriction: the user still signs in and reads why, your backend refuses
+     * the rest. Revokes nothing and has no expiry. Their session token carries `restricted: { reason, public_reason?,
+     * since }` from the next token, and `user.restricted` fires. `reason` rides that token (a code, never a private
+     * note). Restricting again changes the reasons; the same reasons change nothing.
+     */
+    restrict(id: string, body: RestrictUserBody): Promise<User> {
+      return request({ method: 'POST', path: `/v1/users/${enc(id)}/restrict`, body });
+    },
+    /** `POST /v1/users/:id/unrestrict` — lift a soft restriction (`user.unrestricted`); the claim leaves the next session token. */
+    unrestrict(id: string): Promise<User> {
+      return request({ method: 'POST', path: `/v1/users/${enc(id)}/unrestrict` });
     },
     lock(id: string, body: { duration_in_seconds?: number; reason?: string } = {}): Promise<User> {
       return request({ method: 'POST', path: `/v1/users/${enc(id)}/lock`, body });
@@ -1328,6 +1364,10 @@ export interface RecordUserConsentBody {
   scrolled_to_end?: boolean;
   view_ms?: number;
   locale?: string;
+  /** The record of yours this acceptance is for (an application or order id): look acceptances up by it with `policies.listAcceptances`. Acceptances only. */
+  reference_id?: string;
+  /** Small context stored with the acceptance (at most 2 KB as JSON). Acceptances only. */
+  context?: Record<string, unknown>;
 }
 
 export interface UserConsent {
@@ -1345,6 +1385,8 @@ export interface UserConsent {
   scrolled_to_end?: boolean | null;
   view_ms?: number | null;
   locale?: string | null;
+  reference_id?: string | null;
+  context?: Record<string, unknown>;
   created_at: number;
 }
 

@@ -1,5 +1,9 @@
 # @atlasauth/js changelog
 
+## 0.59.0
+
+- `NativeSessionManager.refreshResult()`, `refreshNativeSessionResult()` and the `onRefreshFailure` option: a typed refresh outcome that says whether the session ended (`session_revoked`, `session_expired`) or only failed. `refresh()` still answers `null`.
+
 ## 0.58.2
 
 - **behaviour:** a device-bound native session on React Native now refreshes. The proof's `ath` was hashed with `crypto.subtle`, which Hermes does not have, so building the proof threw, the client sent the refresh with no token and no proof, and every refresh was answered 401 "No refresh token was presented" (the session never rotated). The hash falls back to the pure-JS SHA-256 the PKCE challenge already uses. In development a failed proof now logs a warning instead of falling through silently.

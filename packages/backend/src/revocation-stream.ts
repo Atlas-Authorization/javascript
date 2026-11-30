@@ -9,7 +9,7 @@ import { DEFAULT_API_URL } from './client/request';
  * last event. Handlers must be idempotent (everything `createRevocationMirror` does is).
  */
 
-export type RevocationKind = 'session' | 'user_sessions' | 'token_family' | 'grant' | 'api_key' | 'machine' | 'machine_grant' | 'user';
+export type RevocationKind = 'session' | 'user_sessions' | 'token_family' | 'access_token' | 'client' | 'grant' | 'api_key' | 'machine' | 'machine_grant' | 'user';
 
 export interface RevocationFrame {
   object: 'revocation';
@@ -24,7 +24,7 @@ export interface RevocationFrame {
   at: number;
   /** The user the ended thing belonged to, when it has one. */
   user_id: string | null;
-  /** Ids of what ended; only those the kind has (`session_id`, `api_key_id`, `machine_id`, `machine_grant_id`, `family_id`, `grant_id`, ...). */
+  /** Ids of what ended; only those the kind has (`session_id`, `api_key_id`, `machine_id`, `machine_grant_id`, `family_id`, `grant_id`, and for `access_token`: `jti`, `resource_server`, ...). */
   ids: Record<string, string | null>;
   reason: string | null;
   /** Who ended it. */
@@ -32,6 +32,10 @@ export interface RevocationFrame {
   /** `user_sessions`: how many sessions ended, and the one kept when the user signed out of the others only. */
   sessions_revoked?: number;
   kept_session_id?: string | null;
+  /** `client` frames: the scopes the cut-off applies to; null = every token of the client (`ids.client_id`) issued at or before `revoked_at`. */
+  scopes?: string[] | null;
+  /** `access_token` frames: the token's `exp` claim (epoch seconds), when known. Forget the `ids.jti` after it. */
+  exp?: number | null;
   /** When it ended (epoch ms); for `user_sessions` the cutoff every token issued before it falls under. */
   revoked_at: number | null;
 }

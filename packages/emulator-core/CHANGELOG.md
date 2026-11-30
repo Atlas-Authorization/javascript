@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0
+
+- Emulates SMS through `/v1/messages` and the access-token and client revocation-stream frames.
+
 ## 0.9.0
 
 - Follows the new request and response fields (cookie suffix, client-revocation feed rows).

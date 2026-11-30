@@ -59,6 +59,15 @@ export interface VerifyDelegationTokenOptions extends Omit<VerifyCredentialOptio
   allowedActors?: string[];
   /** Called with the token id; return true to refuse a token you already know is revoked. */
   isRevoked?: (jti: string) => boolean | Promise<boolean>;
+  /**
+   * The published keys of tokens your own server signs locally (`GET {issuer}/.well-known/delegation-keys.json`, or
+   * `{ jwksUrl }` pointing at it). A token whose `kid` is one of these is verified against that key ONLY, never the
+   * instance keys, and must also stay inside the allowlist the key is published with: one audience on its list, only
+   * scopes on its list, a lifetime within its cap, an `act` claim (always required for these, whatever `requireAct` says),
+   * and an `iat` before the key's expiry. A key Atlas revoked is gone from the set within 30 seconds. Without this
+   * option a locally signed token is refused as `invalid_token`.
+   */
+  localKeys?: CredentialKeySource;
 }
 
 export interface DelegationTokenClaims extends JWTPayload {
@@ -193,6 +202,65 @@ export async function verifyMachineToken(token: string, opts: VerifyMachineToken
   return { valid: true, claims };
 }
 
+/** A locally signed key set is fetched fresh: a revoked key must leave it within seconds, not an hour. */
+const LOCAL_KEYS_CACHE: JwksCacheTuning = { ttlMs: 30_000, maxStaleMs: 60_000 };
+const LOCAL_MAX_TTL_CEILING_SECONDS = 300;
+
+/**
+ * The locally signed path of `verifyDelegationToken`. Returns null when the token is not signed by one of the local keys
+ * (so the instance keys decide), and a verdict when it is. Fail closed: a local key set that cannot be read, a key
+ * without its published allowlist, or any claim outside it is a refusal.
+ */
+async function verifyLocalSigned(
+  token: string,
+  opts: VerifyDelegationTokenOptions,
+): Promise<{ ok: true; payload: JWTPayload } | { ok: false; code: CredentialFailure } | null> {
+  if (typeof token !== 'string' || token.split('.').length !== 3) return null;
+  let kid: string | undefined;
+  try {
+    kid = decodeProtectedHeader(token).kid;
+  } catch {
+    return null;
+  }
+  if (!kid) return null;
+  // A kid the instance's own key set holds is an Atlas-signed token: never routed to the local keys.
+  const instanceKeys = await keysFor(resolveSource(opts.keys), token);
+  if (instanceKeys?.keys.some((k) => k.kid === kid)) return null;
+
+  const source = opts.localKeys!;
+  const tuned: CredentialKeySource = !(source instanceof JwksCache) && !('keys' in source) && !source.jwksCache ? { ...source, jwksCache: LOCAL_KEYS_CACHE } : source;
+  const local = await keysFor(resolveSource(tuned), token);
+  const jwk = local?.keys.find((k) => k.kid === kid) as ({ alg?: string; atlas_delegation?: { audiences?: Array<{ audience?: unknown; scopes?: unknown }>; max_ttl_seconds?: unknown; not_after?: unknown } } & Record<string, unknown>) | undefined;
+  if (!local) return { ok: false, code: 'keys_unavailable' };
+  if (!jwk) return { ok: false, code: 'invalid_token' };
+  const allow = jwk.atlas_delegation;
+  if (!allow || !Array.isArray(allow.audiences) || typeof allow.max_ttl_seconds !== 'number') return { ok: false, code: 'invalid_token' };
+  if (jwk.alg !== 'ES256' && jwk.alg !== 'EdDSA') return { ok: false, code: 'invalid_token' };
+  try {
+    const header = decodeProtectedHeader(token);
+    if (header.typ !== 'delegation+jwt' || header.alg !== jwk.alg || (header as { crit?: unknown }).crit !== undefined) return { ok: false, code: 'invalid_token' };
+    const { payload } = await jwtVerify(token, createLocalJWKSet({ keys: [jwk] } as unknown as Parameters<typeof createLocalJWKSet>[0]), {
+      algorithms: [jwk.alg],
+      issuer: opts.issuer,
+      audience: opts.audience,
+      clockTolerance: 5,
+      currentDate: opts.now,
+    });
+    // One audience, a string: a token for several services is never a delegation token.
+    if (typeof payload.aud !== 'string') return { ok: false, code: 'invalid_token' };
+    const entry = allow.audiences.find((a) => a.audience === payload.aud);
+    const scopes = typeof payload.scope === 'string' ? payload.scope.split(/\s+/).filter(Boolean) : [];
+    if (!entry || !Array.isArray(entry.scopes) || scopes.length === 0 || scopes.some((x) => !(entry.scopes as unknown[]).includes(x))) return { ok: false, code: 'invalid_token' };
+    const { iat, exp } = payload;
+    if (typeof iat !== 'number' || typeof exp !== 'number' || exp <= iat) return { ok: false, code: 'invalid_token' };
+    if (exp - iat > Math.min(allow.max_ttl_seconds, LOCAL_MAX_TTL_CEILING_SECONDS)) return { ok: false, code: 'invalid_token' };
+    if (typeof allow.not_after === 'number' && iat >= allow.not_after) return { ok: false, code: 'invalid_token' };
+    return { ok: true, payload };
+  } catch {
+    return { ok: false, code: 'invalid_token' };
+  }
+}
+
 /**
  * Verify a delegation token (`POST /v1/users/{id}/delegation_tokens`) with no call to Atlas: signature, issuer, expiry,
  * that it really is a delegation token (a session, machine or API-key token signed with the same key is refused), that
@@ -203,14 +271,15 @@ export async function verifyDelegationToken(token: string, opts: VerifyDelegatio
   if (opts.audience === undefined || opts.audience === '' || (Array.isArray(opts.audience) && opts.audience.length === 0)) {
     throw new TypeError('verifyDelegationToken: audience is required');
   }
-  const signed = await verifySigned(token, opts);
+  const local = opts.localKeys ? await verifyLocalSigned(token, opts) : null;
+  const signed = local ?? (await verifySigned(token, opts));
   if (!signed.ok) return { valid: false, code: signed.code };
   const claims = signed.payload as unknown as DelegationTokenClaims;
   if (claims.token_use !== 'delegation' || typeof claims.sub !== 'string' || typeof claims.jti !== 'string') {
     return { valid: false, code: 'wrong_token_type' };
   }
   const actSub = claims.act && typeof claims.act === 'object' ? (claims.act as { sub?: unknown }).sub : undefined;
-  if ((opts.requireAct ?? true) && typeof actSub !== 'string') return { valid: false, code: 'wrong_token_type' };
+  if ((local !== null || (opts.requireAct ?? true)) && typeof actSub !== 'string') return { valid: false, code: 'wrong_token_type' };
   if (opts.allowedActors && (typeof actSub !== 'string' || !opts.allowedActors.includes(actSub))) {
     return { valid: false, code: 'wrong_token_type' };
   }

@@ -1,5 +1,9 @@
 # @atlasauth/types changelog
 
+## 0.22.0
+
+- `restricted` session claim and `user.restricted` / `user.unrestricted` webhook types.
+
 ## 0.21.0
 
 - **type-widening:** `WebhookEvent` gains `grant.created`, `grant.updated`, `messaging.fallback_used` and `issuer.changed`; `grant.revoked` carries the public `client_id` and `oauth_client_id`; `user.created` carries `organization_memberships`; entitlement events carry `version`.

@@ -19,6 +19,7 @@ import {
   resolveFrontendApi,
   serializeNativeSession,
   type NativeSession,
+  type NativeSessionManagerOptions,
 } from '@atlasauth/js';
 import { createInMemoryTokenStore, type TokenStore } from './token-store';
 
@@ -47,6 +48,8 @@ export interface NativeSessionConfig {
    * wires this to its `SignOutGuard`.
    */
   refuse?: (session: NativeSession) => boolean;
+  /** Told why a refresh did not rotate the session: `ended: true` = signed out for good, `false` = keep it and retry. */
+  onRefreshFailure?: NativeSessionManagerOptions['onRefreshFailure'];
 }
 
 /**
@@ -84,6 +87,7 @@ export async function createNativeSessionManager(
     initial,
     fetchImpl: config.fetchImpl,
     now: config.now,
+    onRefreshFailure: config.onRefreshFailure,
     // The manager calls this on every set/rotate; persist the fresh session so
     // the rotated refresh token survives an app restart. Fire-and-forget — the
     // store may be async, and a write failure must not break the live session.
@@ -105,5 +109,8 @@ export {
   NativeSessionManager,
   exchangeForSession,
   refreshNativeSession,
+  refreshNativeSessionResult,
   type NativeSession,
+  type NativeRefreshResult,
+  type NativeSessionManagerOptions,
 } from '@atlasauth/js';

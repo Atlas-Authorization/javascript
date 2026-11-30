@@ -1,5 +1,9 @@
 # @atlasauth/chrome-extension changelog
 
+## 0.9.0
+
+- The session manager exposes `refreshResult()` and `onRefreshFailure` (needs `@atlasauth/js` 0.59.0).
+
 ## 0.8.0 — 2026-11-23
 
 - Firefox for Android: with no `identity` API but `tabs` available, `signInWithWebAuthFlow` signs in through a browser tab automatically (needs the `tabs` permission). An explicit `identity` still wins.

@@ -1,5 +1,17 @@
 # @atlasauth/backend changelog
 
+## 0.70.0
+
+- Grant context: `grantOfAccessToken`; `resourceServers` take `grant_metadata_claims`.
+- Soft restriction: `users.restrict()` / `users.unrestrict()`, `listUsers({ restricted })`.
+- Local delegation signing: `createDelegationSigner`, `generateDelegationKeyPair`, `delegationSigningKeys.*` (including `report`); `verifyDelegationToken({ localKeys })`.
+- Revocation stream: `access_token` and `client` frames; `createRevocationMirror().accessTokens`, `createAccessTokenVerifier({ denyList })`.
+- `resourceRoles()` reads the compact `by_role` format.
+- Connections: `secretIfChanged()` (ETag / 304), cookie-jar `bundle`, extra `credentials`, `egress_proxy`, custom-provider token mapping, `connections.appIngress.*`.
+- App webhooks: `appEvents.clientWebhook(id)` delivery log (deliveries, redeliver, replay, DLQ), `subscriptions.*`, `userEndpoints.*`, `userEventTypes`, `signatureProfiles.*`, `verifySignatureProfile`; `publish` takes `user_id`, `client_id`, `metadata`; any-of `required_scopes`.
+- Rate-limit buckets, `vault.dataKeys.*`, `messages.send({ channel: 'sms' })`, policy acceptance `reference_id` / `context`, MCP gateway `auth_kind`.
+- `tickets.peek()` and `redeem({ expect })`.
+
 ## 0.69.0
 
 - `oauthClients.rotateWebhookSecret` and `oauthClients.testWebhook` (rotate a client webhook's signing secret with an overlap; send one signed test delivery). `getWebhook` also returns `created_at`, `last_delivery_at` and, during an overlap, `previous_secret_expires_at`.

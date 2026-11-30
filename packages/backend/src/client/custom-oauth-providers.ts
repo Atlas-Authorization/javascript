@@ -70,6 +70,18 @@ export type TokenEndpointAuthMethod =
   | 'none';
 
 /** One connect-time host value: `{name}` in an endpoint URL is filled from `host_params.name`, which must match `pattern` as a whole. */
+/** Where each token field sits in a non-standard token response (JSON paths such as `data.token`). Give `expires_in` (seconds) or `expires_at` (ISO 8601 or epoch), not both. */
+export interface TokenResponseMapping {
+  access_token: string;
+  refresh_token?: string;
+  expires_in?: string;
+  expires_at?: string;
+  scope?: string;
+  id_token?: string;
+}
+
+export type ExternalIdSource = 'userinfo' | 'account_endpoint' | 'token_response' | 'none';
+
 export interface HostParamsSchemaEntry {
   name: string;
   pattern: string;
@@ -130,6 +142,16 @@ export interface CustomOAuthProviderSettings {
   host_params_schema?: HostParamsSchemaEntry[] | null;
   /** Never a sign-in method: only connections use it. Required for endpoints with `{name}` templates. */
   data_only?: boolean;
+  /** OAuth 2.0: encode the token and refresh requests as JSON instead of a form. */
+  token_request_format?: 'form' | 'json';
+  /** OAuth 2.0: JSON paths to the token fields of a non-standard token response; `null` clears it. */
+  token_response_mapping?: TokenResponseMapping | null;
+  /** Data-only providers: what names the account a connection covers. `none` needs no userinfo endpoint at all. */
+  external_id_source?: ExternalIdSource;
+  /** `external_id_source: 'account_endpoint'`: the GET (access token as Bearer) that returns the account. */
+  account_endpoint?: string | null;
+  /** A JSON path to the account id in the account endpoint response or the token response, e.g. `[0].id`. */
+  external_id_path?: string | null;
   scopes?: string[];
   scope_separator?: ' ' | ',' | '+';
   pkce?: boolean;
@@ -174,6 +196,11 @@ export interface CustomOAuthProvider extends UpstreamUrls {
   host_params_schema: HostParamsSchemaEntry[];
   /** A data-only provider serves connections and is never a sign-in method. */
   data_only: boolean;
+  token_request_format: 'form' | 'json';
+  token_response_mapping: TokenResponseMapping | null;
+  external_id_source: ExternalIdSource;
+  account_endpoint: string | null;
+  external_id_path: string | null;
   scopes: string[];
   scope_separator: ' ' | ',' | '+';
   pkce: boolean;

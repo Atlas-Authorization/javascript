@@ -36,6 +36,8 @@ export function presentUser(e: Engine, u: Obj): Obj {
     banned: u.banned === true,
     ban_reason: u.ban_reason ?? null,
     locked: u.locked === true,
+    restricted: u.restriction != null,
+    restriction: u.restriction ?? null,
     created_at: u.created_at,
     updated_at: u.updated_at,
     version: u.version,
@@ -192,6 +194,38 @@ export function usersHandlers(): RouteDef[] {
         return { body: presentUser(e, u) };
       },
     })),
+    {
+      // A soft restriction: the user still signs in; the same reasons again change nothing.
+      method: 'POST',
+      pattern: '/v1/users/:id/restrict',
+      handler: (c) => {
+        const e = c.engine;
+        const u = live(e, c.params.id);
+        const reason = String(need(c.body, 'reason'));
+        if (reason.length > 128) throw new EmulatorError('VALIDATION_FAILED', 'reason must be at most 128 characters.', 'reason');
+        const publicReason = c.body.public_reason ?? null;
+        if (typeof publicReason === 'string' && publicReason.length > 500) throw new EmulatorError('VALIDATION_FAILED', 'public_reason must be at most 500 characters.', 'public_reason');
+        const prev = u.restriction as Obj | undefined;
+        if (prev?.reason === reason && prev.public_reason === publicReason) return { body: presentUser(e, u) };
+        u.restriction = { reason, public_reason: publicReason, set_by: null, since: prev?.since ?? e.clock.now() };
+        bump(e, u);
+        emit(e, 'user.restricted', u, 'update');
+        return { body: presentUser(e, u) };
+      },
+    },
+    {
+      method: 'POST',
+      pattern: '/v1/users/:id/unrestrict',
+      handler: (c) => {
+        const e = c.engine;
+        const u = live(e, c.params.id);
+        if (u.restriction == null) return { body: presentUser(e, u) };
+        u.restriction = null;
+        bump(e, u);
+        emit(e, 'user.unrestricted', u, 'update');
+        return { body: presentUser(e, u) };
+      },
+    },
     {
       method: 'POST',
       pattern: '/v1/users/:id/email_addresses',

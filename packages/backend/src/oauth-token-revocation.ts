@@ -18,10 +18,20 @@ export interface OAuthTokenRevocationOptions {
 }
 
 interface Page {
-  data: Array<{ kind?: 'family' | 'jti' | 'client'; family_id: string | null; jti: string | null; client_id?: string | null; revoked_at: number }>;
+  data: Array<{ kind?: 'family' | 'jti' | 'client'; family_id: string | null; jti: string | null; client_id?: string | null; scopes?: string[] | null; revoked_at: number }>;
   has_more: boolean;
   next_cursor: string | null;
   server_time: number;
+}
+
+/**
+ * Whether a token's scope falls under a scoped client cut-off entry (a lowered client level): the entry itself, a
+ * wildcard entry (`prefix:*`) covering it, or the entry carrying a `key=value` parameter.
+ */
+export function scopeMatchesCut(scope: string, entry: string): boolean {
+  if (scope === entry) return true;
+  if (entry.endsWith(':*') && entry.length > 2) return scope.length > entry.length - 1 && scope.startsWith(entry.slice(0, -1));
+  return scope.startsWith(`${entry}:`) && /^[A-Za-z0-9_.-]{1,32}=/.test(scope.slice(entry.length + 1));
 }
 
 /**
@@ -34,6 +44,8 @@ export class OAuthTokenRevocationList {
   private readonly revoked = new Map<string, number>();
   /** A deleted client's cut-off: its tokens issued at or before this (epoch ms) are revoked. Kept until none can be live. */
   private readonly clientCutoffs = new Map<string, number>();
+  /** A client whose level was lowered: tokens issued at or before the cut-off that hold one of its scopes are revoked. */
+  private readonly scopedCutoffs = new Map<string, Array<{ cutoff: number; scopes: string[] }>>();
   private since: number | undefined;
   private nextPollAt = 0;
   private inflight: Promise<void> | undefined;
@@ -68,15 +80,32 @@ export class OAuthTokenRevocationList {
   }
 
   /** Is this token's family or jti on the feed? Refreshes the feed first when the interval has passed. */
-  async isRevoked(claims: { fid?: unknown; jti?: unknown; azp?: unknown; iat?: unknown }): Promise<boolean> {
+  async isRevoked(claims: { fid?: unknown; jti?: unknown; azp?: unknown; iat?: unknown; scope?: unknown }): Promise<boolean> {
     const now = this.io.now();
     if (now >= this.nextPollAt) await (this.inflight ??= this.poll().finally(() => (this.inflight = undefined)));
     const live = (key: string) => (this.revoked.get(key) ?? 0) > now;
     if (typeof claims.azp === 'string') {
       const cutoff = this.clientCutoffs.get(claims.azp);
-      if (cutoff !== undefined && cutoff + this.lifetimeMs > now && (typeof claims.iat === 'number' ? claims.iat * 1000 : 0) <= cutoff) return true;
+      const iatMs = typeof claims.iat === 'number' ? claims.iat * 1000 : 0;
+      if (cutoff !== undefined && cutoff + this.lifetimeMs > now && iatMs <= cutoff) return true;
+      const held = typeof claims.scope === 'string' ? claims.scope.split(' ').filter(Boolean) : [];
+      for (const cut of this.scopedCutoffs.get(claims.azp) ?? []) {
+        if (cut.cutoff + this.lifetimeMs > now && iatMs <= cut.cutoff && held.some((s) => cut.scopes.some((c) => scopeMatchesCut(s, c)))) return true;
+      }
     }
     return (typeof claims.fid === 'string' && live(`fid:${claims.fid}`)) || (typeof claims.jti === 'string' && live(`jti:${claims.jti}`));
+  }
+
+  /** One client cut-off: every token of the client (no scopes) or only those holding one of `scopes`. */
+  applyClientCutoff(clientId: string, revokedAt: number, scopes: string[] | null): void {
+    if (scopes === null) {
+      this.clientCutoffs.set(clientId, Math.max(this.clientCutoffs.get(clientId) ?? 0, revokedAt));
+      return;
+    }
+    const list = this.scopedCutoffs.get(clientId) ?? [];
+    // The poll re-reads a few seconds it already saw: the same cut-off is kept once.
+    if (!list.some((c) => c.cutoff === revokedAt && c.scopes.length === scopes.length && c.scopes.every((s, i) => s === scopes[i]))) list.push({ cutoff: revokedAt, scopes });
+    this.scopedCutoffs.set(clientId, list);
   }
 
   private base(): string {
@@ -112,7 +141,7 @@ export class OAuthTokenRevocationList {
         if (!res.ok) throw new Error(`GET /v1/resource_servers/{id}/revoked_tokens answered ${res.status}`);
         const page = (await res.json()) as Page;
         for (const r of page.data) {
-          if (r.kind === 'client' && r.client_id) this.clientCutoffs.set(r.client_id, Math.max(this.clientCutoffs.get(r.client_id) ?? 0, r.revoked_at));
+          if (r.kind === 'client' && r.client_id) this.applyClientCutoff(r.client_id, r.revoked_at, r.scopes ?? null);
           if (r.family_id) this.revoked.set(`fid:${r.family_id}`, r.revoked_at + this.lifetimeMs);
           if (r.jti) this.revoked.set(`jti:${r.jti}`, r.revoked_at + this.lifetimeMs);
         }
@@ -124,6 +153,11 @@ export class OAuthTokenRevocationList {
       this.lastSuccessAt = started;
       for (const [key, expiry] of this.revoked) if (expiry <= started) this.revoked.delete(key);
       for (const [key, cutoff] of this.clientCutoffs) if (cutoff + this.lifetimeMs <= started) this.clientCutoffs.delete(key);
+      for (const [key, list] of this.scopedCutoffs) {
+        const live = list.filter((c) => c.cutoff + this.lifetimeMs > started);
+        if (live.length === 0) this.scopedCutoffs.delete(key);
+        else this.scopedCutoffs.set(key, live);
+      }
     } catch (error) {
       this.opts.onError?.(error);
     }

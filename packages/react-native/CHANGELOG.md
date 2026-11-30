@@ -1,5 +1,9 @@
 # @atlasauth/react-native changelog
 
+## 0.12.0
+
+- Re-exports `refreshNativeSessionResult`, `NativeRefreshResult` and the `onRefreshFailure` option (needs `@atlasauth/js` 0.59.0).
+
 ## 0.11.1
 
 - Imports the policy viewer from @atlasauth/js/policy-dom (@atlasauth/js 0.55.0).

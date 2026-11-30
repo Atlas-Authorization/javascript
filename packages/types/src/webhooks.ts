@@ -315,6 +315,8 @@ export type WebhookEvent =
   | 'dsr.overdue'
   | 'user.legal_hold_placed'
   | 'user.legal_hold_released'
+  | 'user.restricted'
+  | 'user.unrestricted'
   | 'bulk_user_action.completed'
   | 'bulk_user_action.failed'
   | 'instance_export.completed'

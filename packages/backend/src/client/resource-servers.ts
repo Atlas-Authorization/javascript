@@ -26,6 +26,11 @@ export interface ResourceServer {
   refresh_token_idle_ttl_seconds?: number | null;
   /** client_ids of the confidential clients allowed to introspect this API's tokens. */
   introspection_client_ids?: string[];
+  /** Keys of the grant's `metadata` carried as signed `grant_<key>` claims on user access tokens for this API. */
+  grant_metadata_claims?: string[];
+  /** Delegated sign-in / consent pages (https) for authorizations naming this API; null = none. */
+  default_login_url?: string | null;
+  default_consent_url?: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -42,6 +47,11 @@ export interface ResourceServerTokenFields {
   refresh_token_idle_ttl_seconds?: number | null;
   /** client_ids of confidential clients (e.g. this API's backend) that may introspect its tokens. */
   introspection_client_ids?: string[];
+  /** Keys of the grant's `metadata` to carry as signed `grant_<key>` claims (at most 20); null or [] clears. */
+  grant_metadata_claims?: string[] | null;
+  /** https sign-in / consent pages for authorizations that name this API as their resource, when the client has none (covers open registration); null clears. */
+  default_login_url?: string | null;
+  default_consent_url?: string | null;
 }
 
 export interface CreateResourceServerBody extends ResourceServerTokenFields {

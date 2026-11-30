@@ -1,5 +1,9 @@
 # @atlasauth/expo changelog
 
+## 0.17.0
+
+- Re-exports `refreshNativeSessionResult`, `NativeRefreshResult` and the `onRefreshFailure` option (needs `@atlasauth/js` 0.59.0).
+
 ## 0.16.2
 
 - **behaviour:** Fixed: a device-bound session never refreshed on a device (the refresh went out with no token and was refused with 401). Needs `@atlasauth/js` 0.58.2, which hashes the refresh token with a pure-JS SHA-256 when `crypto.subtle` is missing (Hermes).

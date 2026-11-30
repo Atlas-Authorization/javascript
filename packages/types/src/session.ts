@@ -52,6 +52,12 @@ export interface SessionClaims {
    */
   risk?: { score: number; level: 'low' | 'medium' | 'high'; reasons: string[] };
   /**
+   * Soft account restriction: present only while the user is restricted (they still sign in). `reason` is the code
+   * your backend set, `public_reason` what the person may read, `since` when it began (epoch seconds). Reserved:
+   * no template, Action or user claim can forge or hide it.
+   */
+  restricted?: { reason: string; public_reason?: string; since: number };
+  /**
    * §P0-3 (opt-in, `session.includeOrgsClaim`) — the user's organization
    * memberships, size-bounded so the token stays small: at most N orgs, `pub`
    * (a small public-metadata subset) dropped when it would bloat the claim.

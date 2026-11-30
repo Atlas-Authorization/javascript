@@ -1,5 +1,6 @@
 import type { RevokedMachineRef } from './client/machines';
 import { createMachineDenyList, type MachineDenyList } from './machine-deny-list';
+import { scopeMatchesCut } from './oauth-token-revocation';
 import { revocationStream, type RevocationFrame, type RevocationStreamHandle, type RevocationStreamOptions } from './revocation-stream';
 
 /** A deny list of sessions, fed by the revocation stream: plug it into `authenticateRequest({ revocation: { mode: 'sid_list', deny } })`. */
@@ -45,6 +46,62 @@ export function createSessionDenyList(options: { maxTokenLifetimeSeconds?: numbe
   };
 }
 
+/**
+ * A deny list of OAuth access tokens, fed by `access_token` frames (one token revoked on its own: its `jti`) and
+ * `token_family` frames (a refresh-token family ended: the `fid` claim of its access tokens). Plug it into
+ * `createAccessTokenVerifier({ denyList: mirror.accessTokens })` and the verifier needs no poll of the revoked-token feed.
+ */
+export interface AccessTokenDenyList {
+  /** True when the token's `jti` or `fid` was revoked, or its client was cut off after it was issued (`azp`, `iat`, `scope`). */
+  isRevoked(claims: { jti?: unknown; fid?: unknown; azp?: unknown; iat?: unknown; scope?: unknown }): boolean;
+  /** Record one `access_token` / `token_family` / `client` frame; other kinds are ignored. */
+  apply(frame: RevocationFrame): void;
+  size(): number;
+}
+
+export function createAccessTokenDenyList(options: { maxTokenLifetimeSeconds?: number; now?: () => number } = {}): AccessTokenDenyList {
+  const now = options.now ?? Date.now;
+  const lifetimeMs = (options.maxTokenLifetimeSeconds ?? 86_400) * 1000;
+  /** `jti:<id>` / `fid:<id>` -> when to forget it */
+  const held = new Map<string, number>();
+  /** public client id -> cut-offs: tokens issued at or before `at` (and, with `scopes`, holding one of them) are dead */
+  const clients = new Map<string, Array<{ at: number; scopes: string[] | null; forgetAt: number }>>();
+  const prune = () => {
+    const t = now();
+    for (const [k, v] of held) if (v <= t) held.delete(k);
+    for (const [k, list] of clients) {
+      const live = list.filter((c) => c.forgetAt > t);
+      if (live.length === 0) clients.delete(k);
+      else if (live.length !== list.length) clients.set(k, live);
+    }
+  };
+  return {
+    apply(frame) {
+      const at = frame.revoked_at ?? frame.at;
+      if (frame.kind === 'access_token' && frame.ids.jti) {
+        // The token cannot be used after its own `exp`; without one, after the longest lifetime.
+        held.set(`jti:${frame.ids.jti}`, typeof frame.exp === 'number' ? frame.exp * 1000 + 60_000 : at + lifetimeMs);
+      } else if (frame.kind === 'token_family' && frame.ids.family_id) {
+        held.set(`fid:${frame.ids.family_id}`, at + lifetimeMs);
+      } else if (frame.kind === 'client' && frame.ids.client_id) {
+        const list = clients.get(frame.ids.client_id) ?? [];
+        // A replayed frame (at-least-once delivery) is kept once.
+        if (!list.some((c) => c.at === at && JSON.stringify(c.scopes) === JSON.stringify(frame.scopes ?? null))) list.push({ at, scopes: frame.scopes ?? null, forgetAt: at + lifetimeMs });
+        clients.set(frame.ids.client_id, list);
+      }
+    },
+    isRevoked(claims) {
+      prune();
+      if ((typeof claims.jti === 'string' && held.has(`jti:${claims.jti}`)) || (typeof claims.fid === 'string' && held.has(`fid:${claims.fid}`))) return true;
+      if (typeof claims.azp !== 'string') return false;
+      const iatMs = typeof claims.iat === 'number' ? claims.iat * 1000 : 0;
+      const tokenScopes = typeof claims.scope === 'string' ? claims.scope.split(' ').filter(Boolean) : [];
+      return (clients.get(claims.azp) ?? []).some((c) => iatMs <= c.at && (c.scopes === null || tokenScopes.some((s) => c.scopes!.some((e) => scopeMatchesCut(s, e)))));
+    },
+    size: () => held.size + clients.size,
+  };
+}
+
 export interface RevocationMirrorOptions extends Omit<RevocationStreamOptions, 'onEvent' | 'onReconnect'> {
   /** `createKeyMirror(...)`: `api_key` events revoke the key locally at once; `sync()` runs after every reconnect. */
   keyMirror?: { applyWebhook(event: { type: string; data: unknown }): Promise<boolean>; sync(): Promise<unknown> };
@@ -52,6 +109,8 @@ export interface RevocationMirrorOptions extends Omit<RevocationStreamOptions, '
   machineDenyList?: MachineDenyList;
   /** Default: a new one (read it as `.sessions`). */
   sessionDenyList?: SessionDenyList;
+  /** Default: a new one (read it as `.accessTokens`). */
+  accessTokenDenyList?: AccessTokenDenyList;
   /** Called for every frame after the built-in handling (your own fan-out: close sockets, purge caches). */
   onEvent?: (frame: RevocationFrame) => void | Promise<void>;
   /** Extra reconcile work after a reconnect; the mirror's own `sync()` calls run first. */
@@ -63,6 +122,8 @@ export interface RevocationMirror {
   start(): RevocationStreamHandle;
   sessions: SessionDenyList;
   machines: MachineDenyList;
+  /** OAuth access tokens and token families the stream reported revoked. */
+  accessTokens: AccessTokenDenyList;
   /** Apply one frame by hand (a webhook you received on the second channel). */
   apply(frame: RevocationFrame): Promise<void>;
 }
@@ -77,6 +138,7 @@ export interface RevocationMirror {
 export function createRevocationMirror(options: RevocationMirrorOptions): RevocationMirror {
   const sessions = options.sessionDenyList ?? createSessionDenyList();
   const machines = options.machineDenyList ?? createMachineDenyList();
+  const accessTokens = options.accessTokenDenyList ?? createAccessTokenDenyList();
 
   const apply = async (frame: RevocationFrame): Promise<void> => {
     switch (frame.kind) {
@@ -98,6 +160,11 @@ export function createRevocationMirror(options: RevocationMirrorOptions): Revoca
         else if (machines.canSync) await machines.sync();
         break;
       }
+      case 'access_token':
+      case 'token_family':
+      case 'client':
+        accessTokens.apply(frame);
+        break;
       default:
         sessions.apply(frame);
     }
@@ -107,9 +174,10 @@ export function createRevocationMirror(options: RevocationMirrorOptions): Revoca
   return {
     sessions,
     machines,
+    accessTokens,
     apply,
     start() {
-      const { onEvent: _onEvent, onReconnect, keyMirror, machineDenyList: _m, sessionDenyList: _s, ...stream } = options;
+      const { onEvent: _onEvent, onReconnect, keyMirror, machineDenyList: _m, sessionDenyList: _s, accessTokenDenyList: _a, ...stream } = options;
       return revocationStream({
         ...stream,
         onEvent: apply,

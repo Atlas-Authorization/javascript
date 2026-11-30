@@ -645,6 +645,8 @@ export interface OAuthClientAppSettingsPatch {
   claims_allowlist?: string[] | null;
   /** Traits a session from this app may change. */
   writable_traits?: string[] | null;
+  /** Keys of the grant's `metadata` carried as signed `grant_<key>` claims on this app's user access tokens (at most 20; null or [] = none). */
+  grant_metadata_claims?: string[] | null;
   /** Overrides of the instance's risk-based MFA for sign-ins to this app. */
   risk?: OAuthClientAppRisk | null;
 }
@@ -667,6 +669,7 @@ export interface OAuthClientAppSettings {
   branding: Required<OAuthClientAppBranding> | null;
   claims_allowlist: string[] | null;
   writable_traits: string[] | null;
+  grant_metadata_claims: string[] | null;
   risk: OAuthClientAppRisk | null;
 }
 

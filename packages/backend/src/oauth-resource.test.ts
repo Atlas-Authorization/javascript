@@ -3,6 +3,7 @@ import { SignJWT, calculateJwkThumbprint, exportJWK, generateKeyPair, type JWK, 
 import {
   buildWwwAuthenticate,
   createAccessTokenVerifier,
+  grantOfAccessToken,
   memoryDpopReplayStore,
   protectedResourceMetadata,
   protectedResourceMetadataPath,
@@ -280,5 +281,19 @@ describe('challenge + metadata helpers', () => {
     });
     expect(protectedResourceMetadataPath(API)).toBe('/.well-known/oauth-protected-resource/mcp');
     expect(protectedResourceMetadataPath('https://api.example.com')).toBe('/.well-known/oauth-protected-resource');
+  });
+});
+
+describe('grantOfAccessToken', () => {
+  it('reads grant_id and each grant_<key> claim as the grant metadata, with no call to Atlas', () => {
+    expect(grantOfAccessToken({ iss: ISSUER, sub: 'user_1', exp: 1, grant_id: 'oacon_1', grant_tenant: 'store_42', grant_environment: 'sandbox', azp: 'client_x' })).toEqual({
+      id: 'oacon_1',
+      metadata: { tenant: 'store_42', environment: 'sandbox' },
+    });
+    expect(grantOfAccessToken({ iss: ISSUER, sub: 'user_1', exp: 1, grant_id: 'gnt_1' })).toEqual({ id: 'gnt_1', metadata: {} });
+  });
+
+  it('is null for a token that names no grant (a machine token)', () => {
+    expect(grantOfAccessToken({ iss: ISSUER, sub: 'client_x', exp: 1, grant_tenant: 'orphan' })).toBeNull();
   });
 });

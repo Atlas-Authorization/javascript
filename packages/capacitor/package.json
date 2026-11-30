@@ -1,6 +1,6 @@
 {
   "name": "@atlasauth/capacitor",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -16,7 +16,7 @@
     "test": "vitest run"
   },
   "peerDependencies": {
-    "@atlasauth/js": ">=0.39.0 <1.0.0",
+    "@atlasauth/js": ">=0.59.0 <1.0.0",
     "@capacitor/core": ">=6",
     "@capacitor/browser": ">=6",
     "@capacitor/app": ">=6",

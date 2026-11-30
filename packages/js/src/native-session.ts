@@ -191,7 +191,13 @@ async function postSessionExchange(
  * already-rotated refresh token answers 4xx), or a body with no `jwt`. A null is
  * the caller's cue that the session is gone and OAuth must run again.
  */
-export async function refreshNativeSession(opts: {
+export async function refreshNativeSession(opts: RefreshNativeSessionOptions): Promise<NativeSession | null> {
+  const result = await refreshNativeSessionResult(opts);
+  return result.ok ? result.session : null;
+}
+
+/** What {@link refreshNativeSession} takes. */
+export type RefreshNativeSessionOptions = {
   baseUrl: string;
   publishableKey: string;
   sessionId: string;
@@ -207,9 +213,55 @@ export async function refreshNativeSession(opts: {
   nonce?: string;
   /** Told the latest nonce the server issued, to keep for the next refresh. */
   onNonce?: (nonce: string) => void;
-}): Promise<NativeSession | null> {
+};
+
+/**
+ * The typed answer of a refresh. `ended: true` means the session is over and a new sign-in is the only way back (Atlas
+ * answered 401 about the session itself: revoked, expired, idle-expired, or ended for unusual activity). `ended: false`
+ * means keep the session and retry later: no network, a 5xx, a 403/429, or a 401 that is about the request (a missing or
+ * invalid device-key proof). `status` is the HTTP status (0 when no response arrived) and `code` a stable lower-case
+ * string: `session_revoked`, `session_expired`, `network_error`, `device_key_required`, `invalid_response`, or the
+ * error code Atlas returned (lower-cased, e.g. `rate_limited`), else `http_<status>`.
+ */
+export type NativeRefreshResult =
+  | { ok: true; session: NativeSession }
+  | { ok: false; ended: boolean; status: number; code: string };
+
+/** 401 reasons that describe the request (the device-key proof), not the session. */
+const REQUEST_LEVEL_401_REASONS = new Set(['session_binding_required', 'dpop_proof_invalid', 'dpop_binding_required', 'use_dpop_nonce']);
+
+async function failureFrom(response: Response): Promise<Extract<NativeRefreshResult, { ok: false }>> {
+  type FailureBody = { signed_out_reason?: unknown; errors?: Array<{ code?: unknown; reason?: unknown }> };
+  let body: FailureBody | null = null;
+  try {
+    body = (await response.json()) as FailureBody | null;
+  } catch {
+    body = null;
+  }
+  const first = body?.errors?.[0];
+  const reason = typeof first?.reason === 'string' ? first.reason : undefined;
+  const signedOut = body?.signed_out_reason;
+  const ended = response.status === 401 && (signedOut === 'revoked' || signedOut === 'session_expired' || !(reason && REQUEST_LEVEL_401_REASONS.has(reason)));
+  const code =
+    signedOut === 'revoked'
+      ? 'session_revoked'
+      : signedOut === 'session_expired'
+        ? 'session_expired'
+        : reason && REQUEST_LEVEL_401_REASONS.has(reason)
+          ? reason
+          : typeof first?.code === 'string'
+            ? first.code.toLowerCase()
+            : `http_${response.status}`;
+  return { ok: false, ended, status: response.status, code };
+}
+
+/**
+ * {@link refreshNativeSession} with a typed outcome instead of `null`: tells "the session is over" (`ended: true`) from
+ * "no signal / server trouble / refused this request" (`ended: false`). Never throws.
+ */
+export async function refreshNativeSessionResult(opts: RefreshNativeSessionOptions): Promise<NativeRefreshResult> {
   const doFetch = opts.fetchImpl ?? fetch;
-  if (opts.binding === 'device_key' && !opts.deviceKey) return null;
+  if (opts.binding === 'device_key' && !opts.deviceKey) return { ok: false, ended: false, status: 0, code: 'device_key_required' };
   const url = `${opts.baseUrl}/v1/client/sessions/${encodeURIComponent(opts.sessionId)}/tokens`;
   let nonce = opts.nonce;
 
@@ -232,21 +284,21 @@ export async function refreshNativeSession(opts: {
       response = await send();
     }
   } catch {
-    return null;
+    return { ok: false, ended: false, status: 0, code: 'network_error' };
   }
 
-  if (!response.ok) return null;
+  if (!response.ok) return failureFrom(response);
 
   let body: SessionTokensResponse | null = null;
   try {
     body = (await response.json()) as SessionTokensResponse;
   } catch {
-    return null;
+    return { ok: false, ended: false, status: response.status, code: 'invalid_response' };
   }
 
-  if (!body || typeof body.jwt !== 'string') return null;
+  if (!body || typeof body.jwt !== 'string') return { ok: false, ended: false, status: response.status, code: 'invalid_response' };
 
-  return {
+  const session: NativeSession = {
     sessionToken: body.jwt,
     // Carry the rotated token; fall back to the presented one if the server
     // reused it rather than issuing a new value.
@@ -256,6 +308,7 @@ export async function refreshNativeSession(opts: {
     ...(opts.binding ? { binding: opts.binding } : {}),
     ...(opts.deviceKeyId ? { deviceKeyId: opts.deviceKeyId } : {}),
   };
+  return { ok: true, session };
 }
 
 /**
@@ -332,6 +385,12 @@ export interface NativeSessionManagerOptions {
    * never broadcast; contexts share it only through this store.
    */
   reload?: () => NativeSession | null | Promise<NativeSession | null>;
+  /**
+   * Called when a refresh did not rotate the session, with the typed outcome: `ended: true` is "the session is over,
+   * sign in again", `ended: false` is "no signal or server trouble, keep the session and retry". Fires for every
+   * failed refresh, including the ones `getToken()` absorbs.
+   */
+  onRefreshFailure?: (failure: Extract<NativeRefreshResult, { ok: false }>) => void;
   /** The key a `binding: 'device_key'` session refreshes with. Without it such a session cannot refresh (it needs a new sign-in). */
   deviceKey?: DeviceKey;
 }
@@ -357,7 +416,7 @@ export class NativeSessionManager {
   private expiresAt = 0;
   private readonly listeners = new Set<NativeSessionListener>();
   /** Single-flight guard: concurrent getToken() calls share one refresh. */
-  private refreshing: Promise<NativeSession | null> | null = null;
+  private refreshing: Promise<NativeRefreshResult> | null = null;
 
   private readonly baseUrl: string;
   private readonly publishableKey: string;
@@ -366,12 +425,14 @@ export class NativeSessionManager {
   private readonly now: () => number;
   private readonly reload?: NativeSessionManagerOptions['reload'];
   private readonly deviceKey?: DeviceKey;
+  private readonly onRefreshFailure?: NativeSessionManagerOptions['onRefreshFailure'];
   /** The latest server nonce, in memory only (it lives 5 minutes). */
   private nonce?: string;
 
   constructor(options: NativeSessionManagerOptions) {
     this.reload = options.reload;
     this.deviceKey = options.deviceKey;
+    this.onRefreshFailure = options.onRefreshFailure;
     this.baseUrl = options.baseUrl;
     this.publishableKey = options.publishableKey;
     this.clientId = options.clientId;
@@ -475,14 +536,24 @@ export class NativeSessionManager {
    * returned.
    */
   async refresh(): Promise<NativeSession | null> {
+    const result = await this.refreshResult();
+    return result.ok ? result.session : null;
+  }
+
+  /**
+   * {@link refresh} with a typed outcome: `{ ok: true, session }`, or `{ ok: false, ended, status, code }` where
+   * `ended` says the session is over (revoked, expired) and `false` says keep it and retry (offline, 5xx, a refused
+   * request). Signed out answers `{ ok: false, ended: true, status: 0, code: 'signed_out' }`.
+   */
+  async refreshResult(): Promise<NativeRefreshResult> {
     if (this.refreshing) return this.refreshing;
     const session = this.session;
-    if (!session) return null;
+    if (!session) return { ok: false, ended: true, status: 0, code: 'signed_out' };
 
     const locks = typeof navigator === 'undefined' ? undefined : (navigator as { locks?: LockManager }).locks;
     const run = () => this.refreshOnce();
     this.refreshing = (this.reload && locks?.request
-      ? (locks.request(`atlas-native-refresh:${this.publishableKey}:${session.sessionId}`, run) as unknown as Promise<NativeSession | null>)
+      ? (locks.request(`atlas-native-refresh:${this.publishableKey}:${session.sessionId}`, run) as unknown as Promise<NativeRefreshResult>)
       : run()
     ).finally(() => {
       this.refreshing = null;
@@ -502,18 +573,18 @@ export class NativeSessionManager {
     return true;
   }
 
-  private async refreshOnce(): Promise<NativeSession | null> {
+  private async refreshOnce(): Promise<NativeRefreshResult> {
     if (this.reload) {
       // A peer context may have rotated while this one waited for the lock: its refresh token is the live one.
       try {
-        if (this.adopt(await this.reload()) && !this.needsRefresh()) return this.session;
+        if (this.adopt(await this.reload()) && !this.needsRefresh() && this.session) return { ok: true, session: this.session };
       } catch {
         // An unreadable store changes nothing: refresh with what is held.
       }
     }
     const session = this.session;
-    if (!session) return null;
-    const rotated = await refreshNativeSession({
+    if (!session) return { ok: false, ended: true, status: 0, code: 'signed_out' };
+    const rotated = await refreshNativeSessionResult({
       baseUrl: this.baseUrl,
       publishableKey: this.publishableKey,
       sessionId: session.sessionId,
@@ -527,7 +598,14 @@ export class NativeSessionManager {
         this.nonce = n;
       },
     });
-    if (rotated) this.setSession(rotated);
+    if (rotated.ok) this.setSession(rotated.session);
+    else {
+      try {
+        this.onRefreshFailure?.(rotated);
+      } catch {
+        // A throwing callback must not break the refresh.
+      }
+    }
     return rotated;
   }
 }

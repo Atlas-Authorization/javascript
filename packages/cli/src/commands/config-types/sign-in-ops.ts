@@ -282,6 +282,26 @@ const appEventTypes = simpleResourceSpec({
   liveFilter: (row) => row.required_scope === null || row.required_scope === undefined,
 });
 
+// Signature profiles of app webhooks and client webhooks: custom signature header names, scheme and body envelope.
+// `standard_headers_until` is epoch milliseconds, as the API returns it.
+const webhookSignatureProfiles = simpleResourceSpec({
+  type: 'webhook_signature_profiles',
+  path: '/v1/webhook_signature_profiles',
+  idKey: 'id',
+  fileKeys: [
+    'name',
+    'event_types',
+    'signature_header',
+    'scheme',
+    'legacy_header',
+    'legacy_scheme',
+    'envelope',
+    'keep_standard_headers',
+    'standard_headers_until',
+    'active',
+  ],
+});
+
 // A schema version is immutable: only its description and status change in place.
 const auditEventSchemas = simpleResourceSpec({
   type: 'audit_event_schemas',
@@ -375,6 +395,7 @@ export function signInOpsTypes(): ResourceSpec[] {
     journeyExperiments,
     workflows,
     appEventTypes,
+    webhookSignatureProfiles,
     auditEventSchemas,
     logStreams,
     auditExports,

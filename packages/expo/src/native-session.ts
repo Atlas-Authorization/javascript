@@ -22,6 +22,7 @@ import {
   serializeNativeSession,
   type DeviceKey,
   type NativeSession,
+  type NativeSessionManagerOptions,
 } from '@atlasauth/js';
 import { createInMemoryStorage, type TokenStorage } from './token-cache';
 
@@ -44,6 +45,8 @@ export interface NativeSessionConfig {
   now?: () => number;
   /** The key a device-bound session (`binding: 'device_key'`) refreshes with; see `createSecureDeviceKey`. */
   deviceKey?: DeviceKey;
+  /** Told why a refresh did not rotate the session: `ended: true` = signed out for good, `false` = keep it and retry. */
+  onRefreshFailure?: NativeSessionManagerOptions['onRefreshFailure'];
 }
 
 /**
@@ -74,6 +77,7 @@ export async function createNativeSessionManager(
     fetchImpl: config.fetchImpl,
     now: config.now,
     deviceKey: config.deviceKey,
+    onRefreshFailure: config.onRefreshFailure,
     // Another context (a background task, a share extension) may have rotated the refresh token in the shared store.
     reload: async () => parseNativeSession(await storage.getToken()),
     // The manager calls this on every set/rotate; persist the fresh session so
@@ -92,5 +96,5 @@ export async function clearNativeSession(storage: TokenStorage): Promise<void> {
   await storage.clearToken();
 }
 
-export { NativeSessionManager, type NativeSession } from '@atlasauth/js';
-export { exchangeForSession, refreshNativeSession } from '@atlasauth/js';
+export { NativeSessionManager, type NativeSession, type NativeRefreshResult, type NativeSessionManagerOptions } from '@atlasauth/js';
+export { exchangeForSession, refreshNativeSession, refreshNativeSessionResult } from '@atlasauth/js';

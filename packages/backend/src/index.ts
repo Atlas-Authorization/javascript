@@ -35,6 +35,8 @@ export * from './framework-bridge';
 export * from './policy-bundle';
 // Verify machine and API-key tokens locally against the instance's published keys.
 export * from './credential-verify';
+export { createDelegationSigner, generateDelegationKeyPair } from './delegation-sign';
+export type { DelegationSigner, DelegationSignerOptions, DelegationReporter, SignDelegationInput, SignedDelegation, DelegationKeyAlg } from './delegation-sign';
 
 // OIDC Back-Channel Logout: verify the logout_token Atlas POSTs to your app.
 export {
@@ -197,6 +199,7 @@ export {
   buildWwwAuthenticate,
   createAccessTokenVerifier,
   createIntrospector,
+  grantOfAccessToken,
   hmacDpopNonceSource,
   memoryDpopNonceSource,
   memoryDpopReplayStore,
@@ -238,8 +241,8 @@ export { revocationStream, memoryCursorStore, parseSseBlocks } from './revocatio
 export { listenEvents } from './listen-stream';
 export type { ListenEvent, ListenEventsOptions } from './listen-stream';
 export type { RevocationFrame, RevocationKind, RevocationCursorStore, RevocationStreamHandle, RevocationStreamOptions } from './revocation-stream';
-export { createRevocationMirror, createSessionDenyList } from './revocation-mirror';
-export type { RevocationMirror, RevocationMirrorOptions, SessionDenyList } from './revocation-mirror';
+export { createRevocationMirror, createSessionDenyList, createAccessTokenDenyList } from './revocation-mirror';
+export type { RevocationMirror, RevocationMirrorOptions, SessionDenyList, AccessTokenDenyList } from './revocation-mirror';
 export { createMachineDenyList } from './machine-deny-list';
 export type { MachineDenyList, MachineDenyListOptions } from './machine-deny-list';
 export { verifyStatusListToken, createEdgeRevocationChecker, StatusListError } from './status-list';

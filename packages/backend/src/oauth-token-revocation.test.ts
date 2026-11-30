@@ -73,3 +73,28 @@ describe('createAccessTokenVerifier({ revocation: true })', () => {
     expect(() => createAccessTokenVerifier({ issuer: ISSUER, audience: API, jwks: { keys: [] }, revocation: true })).toThrow(/secretKey/);
   });
 });
+
+describe('createAccessTokenVerifier({ revocation: true }): a scoped client cut-off (a lowered client level)', () => {
+  it('rejects only the older tokens of the client that hold a cut scope', async () => {
+    const { jwks, mint } = await setup();
+    const feed = [{ kind: 'client', family_id: null, jti: null, client_id: 'client_dec', scopes: ['billing:write', 'orders:*'], revoked_at: Date.now() + 5000 }];
+    const { fetchImpl } = atlas(() => feed);
+    const verify = createAccessTokenVerifier({ issuer: ISSUER, audience: API, jwks, revocation: true, secretKey: 'sk_test_x', fetchImpl });
+    const req = (t: string) => ({ headers: { authorization: `Bearer ${t}` } });
+    expect((await verify(req(await mint({ azp: 'client_dec', scope: 'openid billing:write' })))).ok).toBe(false);
+    expect((await verify(req(await mint({ azp: 'client_dec', scope: 'orders:read' })))).ok).toBe(false);
+    expect((await verify(req(await mint({ azp: 'client_dec', scope: 'openid profile' })))).ok).toBe(true);
+    expect((await verify(req(await mint({ azp: 'client_other', scope: 'billing:write' })))).ok).toBe(true);
+  });
+});
+
+describe('createAccessTokenVerifier({ denyList })', () => {
+  it('refuses a token the stream reported, with no feed poll at all', async () => {
+    const { jwks, mint } = await setup();
+    const dead = new Set(['jti_dead']);
+    const verify = createAccessTokenVerifier({ issuer: ISSUER, audience: API, jwks, denyList: { isRevoked: (c) => typeof c.jti === 'string' && dead.has(c.jti) } });
+    const req = (t: string) => ({ headers: { authorization: `Bearer ${t}` } });
+    expect((await verify(req(await mint({ jti: 'jti_dead' })))).ok).toBe(false);
+    expect((await verify(req(await mint({ jti: 'jti_live' })))).ok).toBe(true);
+  });
+});

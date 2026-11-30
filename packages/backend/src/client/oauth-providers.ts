@@ -54,6 +54,8 @@ export interface OAuthProvider {
   api_scopes?: string[];
   /** The effective sign-in mode (in-page native library or redirect). */
   mode?: OAuthProviderMode;
+  /** True when `mode` is `app_only`. */
+  app_only?: boolean;
   /** Native providers only: the JavaScript origins to register at the provider console. */
   javascript_origins?: string[];
   /** Atlas's own callback URL; a `custom_redirect_uri` forwards `?code&state` here. */
@@ -68,7 +70,8 @@ export interface OAuthProvider {
   setting_values?: Record<string, string>;
 }
 
-export type OAuthProviderMode = 'native' | 'redirect';
+/** `app_only` keeps the provider off every web surface (hosted pages, the widget, browser environment and appearance lists); native apps keep signing in with it. */
+export type OAuthProviderMode = 'native' | 'redirect' | 'app_only';
 
 /** `GET /v1/oauth_providers` filters. */
 export interface ListOAuthProvidersParams {

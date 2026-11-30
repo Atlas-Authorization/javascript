@@ -183,6 +183,7 @@ import { regionOpsResource } from './region-ops';
 import { opaOpsResource } from './opa-ops';
 import { ssfOpsResource } from './ssf-ops';
 import { revocationsResource } from './revocations';
+import { delegationSigningKeysResource } from './delegation-signing-keys';
 import { orgRoleGrantsOpsResource } from './org-role-grants-ops';
 import { policyBundlesOpsResource } from './policy-bundles-ops';
 import { proxyAppsOpsResource } from './proxy-apps-ops';
@@ -266,6 +267,7 @@ function buildNamespaces(request: RequestFn) {
     riskEvents: riskEventsResource(request),
     ssf: { ...ssfResource(request), ...ssfOpsResource(request) },
     revocations: revocationsResource(request),
+    delegationSigningKeys: delegationSigningKeysResource(request),
     ...oauthProtocolsResource(request),
     managedGrants: managedGrantsResource(request),
     grants: grantsResource(request),
@@ -694,6 +696,7 @@ export * from './region-ops';
 export * from './opa-ops';
 export * from './ssf-ops';
 export * from './revocations';
+export * from './delegation-signing-keys';
 export * from './org-role-grants-ops';
 export * from './policy-bundles-ops';
 export * from './proxy-apps-ops';

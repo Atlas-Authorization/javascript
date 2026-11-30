@@ -6,13 +6,13 @@ import { simpleSingletonSpec } from './simple';
 const isObj = (v: unknown): v is Record<string, Json> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /**
- * `messaging_settings`: automatic suppression, failover on/off and how long the message ledger is kept
- * (GET/PUT /v1/messaging/settings).
+ * `messaging_settings`: automatic suppression, failover on/off, how long the message ledger is kept and the reply
+ * to a HELP text (GET/PUT /v1/messaging/settings).
  */
 const MESSAGING_SETTINGS: SingletonSpec = simpleSingletonSpec({
   type: 'messaging_settings',
   path: '/v1/messaging/settings',
-  fileKeys: ['auto_suppress', 'failover_enabled', 'ledger_retention_days'],
+  fileKeys: ['auto_suppress', 'failover_enabled', 'ledger_retention_days', 'sms_help_text'],
 });
 
 /**

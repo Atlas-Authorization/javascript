@@ -1,5 +1,9 @@
 # @atlasauth/cli changelog
 
+## 0.57.0
+
+- `atlas.yaml`: provider `mode: app_only`, connection `credentials`, `token_body_template`, `egress_proxy`, `oauthProvider.advanced.pathMountAliases`, `session.userClaims`, `delegationTokens.localSigning`.
+
 ## 0.56.0
 
 - `atlas keys create --preset oauth-apps` and `atlas init --key-preset oauth-apps`.

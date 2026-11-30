@@ -30,6 +30,10 @@ export interface McpGateway {
   packs_enforced: boolean;
   /** Upstreams must be approved in the registry. */
   registry_only: boolean;
+  /** The vanity path the gateway is also served at on your custom domain, or null. */
+  public_path: string | null;
+  /** `https://<your custom domain>/mcp/<public_path>`; also the resource end-user tokens are issued for. Null without a public_path. */
+  public_url: string | null;
   guard: McpGatewayGuard;
   user_auth: McpGatewayUserAuth;
   /** The URL (and RFC 8707 resource) MCP clients connect to. */
@@ -127,11 +131,19 @@ export interface CreateMcpGatewayBody {
   abac?: Partial<McpGatewayAbac>;
   packs_enforced?: boolean;
   registry_only?: boolean;
+  /** Serve the gateway at `https://<your custom domain>/mcp/<public_path>` too. 1-40 lowercase letters, digits or dashes; unique per instance. */
+  public_path?: string | null;
   guard?: Partial<Omit<McpGatewayGuard, 'block_patterns'>> & { block_patterns?: string[] };
   user_auth?: Partial<McpGatewayUserAuth>;
 }
 
 export type UpdateMcpGatewayBody = Partial<CreateMcpGatewayBody>;
+
+/**
+ * How the gateway authenticates to an upstream: nothing, a fixed header, a connection's credential, the caller's own
+ * token (`passthrough`), or a per-user token for the upstream's audience minted from the caller's (`exchange`, RFC 8693).
+ */
+export type McpUpstreamAuthKind = 'none' | 'static' | 'connection' | 'passthrough' | 'exchange';
 
 /** One upstream of a gateway: an MCP server, an OpenAPI-described API, or a connection's managed actions. */
 export interface McpGatewayUpstream {
@@ -141,7 +153,10 @@ export interface McpGatewayUpstream {
   namespace: string;
   kind: 'mcp' | 'openapi' | 'actions';
   url: string | null;
-  auth_kind: 'none' | 'static' | 'connection';
+  auth_kind: McpUpstreamAuthKind;
+  exchange_audience: string | null;
+  exchange_scopes: string[];
+  exchange_ttl_seconds: number;
   has_authorization: boolean;
   connection_id: string | null;
   connection_owner: 'org' | 'agent_owner';
@@ -159,7 +174,13 @@ export interface McpGatewayUpstreamBody {
   url?: string;
   /** openapi: an OpenAPI 3.x document. */
   openapi?: Record<string, unknown>;
-  auth_kind?: 'none' | 'static' | 'connection';
+  auth_kind?: McpUpstreamAuthKind;
+  /** exchange: the audience of the token the upstream receives (required for exchange). */
+  exchange_audience?: string;
+  /** exchange: scopes on that token; only ones the caller holds are kept (empty = all of the caller's). */
+  exchange_scopes?: string[];
+  /** exchange: lifetime in seconds, 30-900 (default 300). */
+  exchange_ttl_seconds?: number;
   /** Write-only. */
   authorization?: string;
   connection_id?: string;

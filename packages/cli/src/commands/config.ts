@@ -441,8 +441,8 @@ function registry(): ResourceSpec[] {
         if (sharedKeys === true && (obj(config).client_id !== undefined || obj(config).client_secret !== undefined || obj(config).values !== undefined)) {
           out.push(`oauth_providers ${String(provider)}: use_shared_dev_credentials: true cannot be combined with your own client_id / client_secret / values (development instances only).`);
         }
-        if (!(mode === undefined || mode === 'native' || mode === 'redirect' || hasPlaceholder(mode))) {
-          out.push(`oauth_providers ${String(provider)}: mode must be native or redirect, got ${JSON.stringify(mode)}.`);
+        if (!(mode === undefined || mode === 'native' || mode === 'redirect' || mode === 'app_only' || hasPlaceholder(mode))) {
+          out.push(`oauth_providers ${String(provider)}: mode must be native, redirect or app_only, got ${JSON.stringify(mode)}.`);
         }
         const nci = settings && typeof settings === 'object' && !Array.isArray(settings) ? (settings as Record<string, Json>).native_client_ids : undefined;
         if (nci !== undefined && nci !== null && typeof nci !== 'string' && !(Array.isArray(nci) && nci.every((x) => typeof x === 'string'))) {
@@ -1269,7 +1269,7 @@ function registry(): ResourceSpec[] {
           const o = obj((r.owner ?? null) as Json);
           const owner = o.type && o.type !== 'instance' ? { type: o.type, id: o.id ?? null } : undefined;
           // key_alg and mtls_cert are null unless the auth method uses them: absent, so a plain client has nothing to differ on.
-          const live = obj(pick(r as Record<string, Json>, CONNECTION_CLIENT_KEYS.filter((k) => k !== 'owner' && k !== 'client_secret')) as Config);
+          const live = obj(pick(r as Record<string, Json>, CONNECTION_CLIENT_KEYS.filter((k) => k !== 'owner' && k !== 'client_secret' && k !== 'credentials')) as Config);
           for (const k of ['key_alg', 'mtls_cert']) if (live[k] === null) delete live[k];
           return { key: connectionClientKey(o, r.provider, r.environment), id: String(r.id ?? ''), config: { ...live, ...(owner ? { owner } : {}) } as Config };
         });
@@ -1441,7 +1441,7 @@ function registry(): ResourceSpec[] {
 }
 
 const HOSTED_PAGES_KEYS = ['sign_in_url', 'sign_up_url', 'user_url', 'device_url'] as const;
-const CONNECTION_CLIENT_KEYS = ['owner', 'provider', 'environment', 'client_id', 'client_secret', 'scopes', 'host_params', 'enabled', 'redirect_uri', 'auth_method', 'key_alg', 'mtls_cert'] as const;
+const CONNECTION_CLIENT_KEYS = ['owner', 'provider', 'environment', 'client_id', 'client_secret', 'credentials', 'scopes', 'host_params', 'enabled', 'redirect_uri', 'auth_method', 'key_alg', 'mtls_cert'] as const;
 const BRIDGE_KEYS = ['enabled', 'ends_at', 'mode', 'preset', 'preset_vars', 'issuer', 'jwks_url', 'audience', 'algorithms', 'claim_map', 'expired_grace_seconds', 'cookie_names', 'create_users'] as const;
 const IMPERSONATION_KEYS = ['require_reason', 'reason_codes', 'max_duration_seconds', 'require_approval', 'read_only_default', 'notify_user'] as const;
 const TOKEN_LIMIT_KEYS = ['per_key', 'per_connection', 'per_app', 'providers'] as const;
@@ -1559,7 +1559,7 @@ const RESOURCE_SERVER_KEYS = [
   'signing_alg',
 ] as const;
 /** What else a resource server carries: the metadata flag, token formats and lifetimes, scope presets and introspecting clients. */
-const RESOURCE_SERVER_SETTINGS = ['scope_presets', 'publish_resource_metadata', 'access_token_format', 'refresh_token_absolute_ttl_seconds', 'refresh_token_idle_ttl_seconds', 'introspection_client_ids'] as const;
+const RESOURCE_SERVER_SETTINGS = ['scope_presets', 'publish_resource_metadata', 'access_token_format', 'refresh_token_absolute_ttl_seconds', 'refresh_token_idle_ttl_seconds', 'introspection_client_ids', 'grant_metadata_claims', 'default_login_url', 'default_consent_url'] as const;
 const ROLE_KEYS = ['key', 'name', 'description', 'permissions'] as const;
 const PERMISSION_KEYS = ['key', 'name', 'description', 'implies'] as const;
 const CUSTOM_PROVIDER_KEYS = [
@@ -1591,6 +1591,11 @@ const CUSTOM_PROVIDER_WRITE_KEYS = [
   'revocation_endpoint',
   'host_params_schema',
   'data_only',
+  'token_request_format',
+  'token_response_mapping',
+  'external_id_source',
+  'account_endpoint',
+  'external_id_path',
   'scope_separator',
   'userinfo_auth',
   'client_assertion_audience',
