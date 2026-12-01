@@ -46,7 +46,17 @@ describe('<AtlasProvider> without a publishable key on a path mount', () => {
     expect(calls[0]).toEqual({ url: '/atlas/v1/environment', key: null });
   });
 
-  it('stays inert when the mount does not say, and for an absolute Frontend API with no path', async () => {
+  it('discovers the key from an instance\'s own Frontend API host (a development instance)', async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === 'https://dev-fapi.example/v1/environment') return json({ publishable_key: 'pk_test_dev', first_factors: ['password'] });
+      return json({ session: null, user: null });
+    });
+    vi.stubGlobal('fetch', fetchImpl);
+    const host = await mount({ frontendApi: 'https://dev-fapi.example/' }, createElement(Key));
+    await vi.waitFor(() => expect(host.querySelector('#key')?.textContent).toBe('pk_test_dev'));
+  });
+
+  it('stays inert when the Frontend API does not say which instance it serves', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const fetchImpl = vi.fn(async () => json({}, 404));
     vi.stubGlobal('fetch', fetchImpl);
@@ -54,8 +64,9 @@ describe('<AtlasProvider> without a publishable key on a path mount', () => {
     await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalled());
     expect(host.querySelector('#key')?.textContent).toBe('');
     fetchImpl.mockClear();
-    await mount({ frontendApi: 'https://fapi.example' }, createElement(Key));
-    expect(fetchImpl).not.toHaveBeenCalled();
+    const bare = await mount({ frontendApi: 'https://fapi.example' }, createElement(Key));
+    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledWith('https://fapi.example/v1/environment', expect.anything()));
+    expect(bare.querySelector('#key')?.textContent).toBe('');
   });
 
   it('<SignIn> links to the sign-up page under the mount, resolved against the page origin', async () => {

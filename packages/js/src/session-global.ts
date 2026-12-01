@@ -25,6 +25,8 @@ export interface SessionGlobalTokenOptions {
   audienceParams?: Record<string, string>;
   /** With `for`: per-mint claims signed into the token (must be on the integration's allow-list). */
   context?: Record<string, string>;
+  /** Mint a fresh session token instead of answering from the cache (after a 401). */
+  skipCache?: boolean;
 }
 
 /** The slice of a user the global exposes. */
@@ -192,7 +194,7 @@ export function createClientSessionSource(client: FapiClient): SessionSource & {
         }
         return (await getTemplateToken(client, sessionId, options.template!))?.jwt ?? null;
       }
-      const usable = cache.get(5_000);
+      const usable = options?.skipCache ? null : cache.get(5_000);
       if (usable) return usable.jwt;
       if (sessionId) {
         const res = await client.post<{ jwt: string; session_id: string }>(`/v1/client/sessions/${encodeURIComponent(sessionId)}/tokens`);

@@ -1,5 +1,13 @@
 # @atlasauth/hono changelog
 
+## 0.14.0
+
+- **behaviour:** `atlasMiddleware({ apiKeys })` also accepts an end-user API key (`Authorization: Bearer ak_...`) and resolves a session or a key into one `getPrincipal(c)` (`{ kind, orgId, userId, role, scopes }`). Online verification is cached for `cacheTtl` seconds (default 60) or answered by a `createKeyMirror`; `revocationFeed: true` drops a revoked key within seconds. `requireScope()` and `requireKind()` gate routes on it.
+- `requireAccessToken({ requireOrganization })` and `getAccessToken(c)`: the verified OAuth access token (audience = your MCP / API URL) with its `orgId`. A session token never passes: it has no audience for your API.
+- `previousIssuers: 'discovery'` reads former issuers from the instance's discovery document.
+- Fix: the package is built as CommonJS, so it no longer declares `"type": "module"`; `import { atlasMiddleware } from '@atlasauth/hono'` works from Node ESM.
+- Requires @atlasauth/backend 0.73.0.
+
 ## 0.13.0
 
 - **behaviour:** Cookie isolation: with `session.cookieIsolation` on, the server helpers read and write the instance's suffixed cookie names, derived from the publishable key with no configuration.

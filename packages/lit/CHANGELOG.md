@@ -1,5 +1,9 @@
 # @atlasauth/lit
 
+## 0.2.1
+
+- **type_widening:** `AtlasOrganizationMembership` now also types the fields the Frontend API returns: `id`, `permissions` and `public_metadata` on the membership, and `public_metadata` on its `organization`.
+
 ## 0.2.0 — 2026-11-13
 
 - `@atlasauth/js` is now a peer dependency, so the app and every Atlas SDK share one copy.

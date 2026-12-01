@@ -92,6 +92,10 @@ const OPTIONS = {
   'email-provider': { type: 'string' },
   'email-key-file': { type: 'string' },
   'client-redirect': { type: 'string', multiple: true },
+  // upgrade: the @atlasauth package whose CHANGELOG to read.
+  package: { type: 'string' },
+  // init: scaffold a stack (vite-hono) instead of a Next.js mount.
+  stack: { type: 'string' },
   'webhook-url': { type: 'string' },
   backchannel: { type: 'string' },
   yes: { type: 'boolean', short: 'y' },

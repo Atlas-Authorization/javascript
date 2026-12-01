@@ -195,7 +195,7 @@ export interface KeyMirrorOptions {
 
 export type MirrorVerification =
   | { valid: true; key: MirroredApiKey; /** The key's metadata, from the mirror: no call to Atlas. */ metadata: Record<string, unknown>; effective_scopes: string[]; /** True when the mirror was past `maxStalenessMs` and this answer came from its last synced data (see `serveStaleForMs`). */ stale?: true; /** A bound key: the membership the scopes were narrowed by. */ organization?: ApiKeyOrganization }
-  | { valid: false; code?: 'insufficient_scope' | 'ip_not_allowed' | 'client_ip_required' | 'membership_unresolved'; missing_scopes?: string[] }
+  | { valid: false; code?: 'insufficient_scope' | 'metadata_mismatch' | 'ip_not_allowed' | 'client_ip_required' | 'membership_unresolved'; missing_scopes?: string[]; mismatched_keys?: string[] }
   | {
       valid: false;
       /** The mirror is not fresh enough to answer: not synced yet, or last sync older than `maxStalenessMs`. Retry after `sync()`. */
@@ -444,7 +444,7 @@ export function createKeyMirror(options: KeyMirrorOptions) {
      * revoked and expired keys all answer `{ valid: false }`; a mirror that is not
      * fresh (see `maxStalenessMs`) answers `code: 'stale'` instead.
      */
-    async verify(secret: string, opts: { requiredScopes?: string[]; clientIp?: string } = {}): Promise<MirrorVerification> {
+    async verify(secret: string, opts: { requiredScopes?: string[]; requireMetadata?: Record<string, unknown>; clientIp?: string } = {}): Promise<MirrorVerification> {
       if (typeof secret !== 'string' || !secret) return { valid: false };
       const fresh = await freshness();
       if ('refuse' in fresh) return fresh.refuse;
@@ -485,6 +485,9 @@ export function createKeyMirror(options: KeyMirrorOptions) {
       }
       const missing = (opts.requiredScopes ?? []).filter((s) => !effective.includes(s));
       if (missing.length > 0) return { valid: false, code: 'insufficient_scope', missing_scopes: missing };
+      const required = opts.requireMetadata ?? {};
+      const mismatched = Object.keys(required).filter((k) => !Object.prototype.hasOwnProperty.call(key.metadata ?? {}, k) || !sameJson((key.metadata ?? {})[k], required[k]));
+      if (mismatched.length > 0) return { valid: false, code: 'metadata_mismatch', mismatched_keys: mismatched };
       return { valid: true, key, metadata: key.metadata ?? {}, effective_scopes: effective, ...(organization ? { organization } : {}), ...(servedStale ? { stale: true as const } : {}) };
     },
 
@@ -639,3 +642,12 @@ export function createKeyMirror(options: KeyMirrorOptions) {
 }
 
 export type KeyMirror = ReturnType<typeof createKeyMirror>;
+
+/** Exact JSON equality (object key order ignored), edge-safe. */
+function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  return ka.length === kb.length && ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && sameJson((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}

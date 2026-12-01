@@ -1953,10 +1953,22 @@ async function putProvider(http: ConfigHttp, config: Config): Promise<void> {
   if (c.use_shared_dev_credentials === true || (c.use_shared_dev_credentials === false && !Object.keys(body).length)) {
     await http.put(`/v1/oauth_providers/${enc(provider)}`, { use_shared_dev_credentials: c.use_shared_dev_credentials });
   }
+  const scoped = c.allow_sign_in !== undefined || c.allow_sign_up !== undefined;
+  // A credentials write carries scope and enabled in the same call, so a new provider is never checked
+  // (or created) in a separate step that could miss it. Without credentials they need their own calls.
+  if (body.values !== undefined) {
+    if (scoped) {
+      body.allow_sign_in = c.allow_sign_in ?? true;
+      body.allow_sign_up = c.allow_sign_up ?? true;
+    }
+    if (typeof c.enabled === 'boolean') body.enabled = c.enabled;
+    await http.put(`/v1/oauth_providers/${enc(provider)}`, body);
+    return;
+  }
   if (Object.keys(body).length) {
     await http.put(`/v1/oauth_providers/${enc(provider)}`, body);
   }
-  if (c.allow_sign_in !== undefined || c.allow_sign_up !== undefined) {
+  if (scoped) {
     await http.post(`/v1/oauth_providers/${enc(provider)}/scope`, {
       allow_sign_in: c.allow_sign_in ?? true,
       allow_sign_up: c.allow_sign_up ?? true,
@@ -2357,7 +2369,16 @@ export async function planConfigImport(
   if (isObj(strategies) && ['password', 'emailCode', 'emailLink'].some((k) => strategies[k] === true) && !present.has(`email_provider.${ext}`)) {
     try {
       const p = await http.get<{ configured?: boolean }>('/v1/messaging_providers/email');
-      if (p?.configured === false) warnings.push(`strategies password / emailCode / emailLink are on but no email provider is set, so they stay inactive. ${EMAIL_PROVIDER_FIX}`);
+      if (p?.configured === false) {
+        // The API's own rule (instance `inactive_methods` / `limited_methods`): the code and link methods are off without a sender;
+        // password stays on for people who already have one, and loses reset and (with email verification on) sign-up.
+        const codes = (['emailCode', 'emailLink'] as const).filter((k) => strategies[k] === true);
+        if (codes.length) warnings.push(`strategies ${codes.join(' / ')} are on but no email provider is set, so they stay inactive. ${EMAIL_PROVIDER_FIX}`);
+        if (strategies.password === true) {
+          const verifies = obj(obj(sections.find((x) => x.type === 'instance')?.doc ?? null).auth_config ?? null).requireEmailVerification !== false;
+          warnings.push(`strategy password is on and stays active, but password reset${verifies ? ' and sign-up (which verifies the address by email)' : ''} need an email provider. ${EMAIL_PROVIDER_FIX}`);
+        }
+      }
     } catch {
       // Advice only: never fail a plan over it.
     }

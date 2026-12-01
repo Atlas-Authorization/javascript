@@ -1,5 +1,9 @@
 # @atlasauth/svelte changelog
 
+## 0.24.1
+
+- **type_widening:** `AtlasOrganizationMembership` now also types the fields the Frontend API returns: `id`, `permissions` and `public_metadata` on the membership, and `public_metadata` on its `organization`.
+
 ## 0.24.0
 
 - **behaviour:** Cookie isolation: with `session.cookieIsolation` on, the server helpers read and write the instance's suffixed cookie names, derived from the publishable key with no configuration.

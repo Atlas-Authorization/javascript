@@ -190,3 +190,6 @@ export * from './machine-enrolment';
 export * from './component-controllers';
 export * from './wallet-verifier';
 export * from './session-binding';
+
+// Framework-free `getToken()` and a `fetch` that sends the session token (no React, no provider).
+export * from './session-token';

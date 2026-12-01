@@ -61,6 +61,11 @@ export interface AssignEntitlementsBody {
   expires_at?: number | null;
 }
 
+/** PATCH: features are added, `remove_features` taken away, limits merge per key (null removes a key). */
+export interface PatchEntitlementsBody extends AssignEntitlementsBody {
+  remove_features?: string[] | null;
+}
+
 export interface AssignedEntitlements {
   object: 'assigned_entitlements';
   subject_type: 'user' | 'org';
@@ -163,6 +168,13 @@ export function flagsResource(request: RequestFn, cacheTtlMs = 30_000) {
     },
     assignUserEntitlements(userId: string, body: AssignEntitlementsBody): Promise<AssignedEntitlements> {
       return request({ method: 'PUT', path: `/v1/users/${enc(userId)}/entitlements`, body });
+    },
+    /** Merge into what is assigned to an organization instead of replacing it. */
+    patchOrganizationEntitlements(orgId: string, body: PatchEntitlementsBody): Promise<AssignedEntitlements> {
+      return request({ method: 'PATCH', path: `/v1/organizations/${enc(orgId)}/entitlements`, body });
+    },
+    patchUserEntitlements(userId: string, body: PatchEntitlementsBody): Promise<AssignedEntitlements> {
+      return request({ method: 'PATCH', path: `/v1/users/${enc(userId)}/entitlements`, body });
     },
   };
 }

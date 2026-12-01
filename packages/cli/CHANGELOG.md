@@ -1,5 +1,13 @@
 # @atlasauth/cli changelog
 
+## 0.60.0
+
+- `atlas plan` / `atlas apply`: a new OAuth provider whose file sets `enabled` or `allow_sign_in` / `allow_sign_up` is created, scoped and enabled in one request. Validation no longer refused the whole apply with "That provider is not configured for this instance." (seen with a native Apple provider). A check the server cannot run before the provider exists is now reported as not checked instead of refused.
+- `atlas init --stack vite-hono` writes the Hono middleware (sessions and API keys), the React provider and `VITE_` variable names; `atlas env --format vite` prints the `VITE_ATLAS_*` browser values and the server values apart.
+- `atlas upgrade --from <version> --package <name>` lists the changes in an installed @atlasauth package since your version, breaking first, from the package's own CHANGELOG.
+- **behaviour:** `atlas init` checks every email flag before it creates anything, and `--dry-run` fails the same way (`--email development` without `--email-provider` and `--email-key-file` for a new app).
+- `atlas plan` / `apply`: the email warning says password stays active (reset and, with email verification, sign-up need a sender) and only `emailCode` / `emailLink` stay inactive, matching `inactive_methods` / `limited_methods`.
+
 ## 0.59.2
 
 - `atlas config plan`/`apply`: custom OAuth providers compare `data_only`, `revocation_endpoint` and every other saved non-secret field with what Atlas returns, so an applied provider no longer shows the same diff again.

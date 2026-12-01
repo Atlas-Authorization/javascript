@@ -53,6 +53,15 @@ const atlas = atlasSetup({ secretKey: process.env.ATLAS_SECRET_KEY! });
 const t = await atlas.getToken(); // same value on every later call, one round-trip
 ```
 
+A bearer token for an API under test, already scoped to an organization, in one call:
+
+```ts
+import { getSessionToken } from '@atlasauth/testing';
+
+const { jwt } = await getSessionToken({ secretKey: process.env.ATLAS_SECRET_KEY!, userId, organizationId }); // jwt carries org_id
+const fresh = await getSessionToken({ secretKey: process.env.ATLAS_SECRET_KEY!, userId, createOrganization: { name: 'Acme' } });
+```
+
 The **secret key never reaches the browser** — only the short-lived token does.
 Keep `ATLAS_SECRET_KEY` in your CI secrets / `.env`, out of page and spec code.
 

@@ -65,6 +65,13 @@ describe('createKeyMirror', () => {
       missing_scopes: ['leads:read'],
     });
     expect(await mirror.verify('nope')).toEqual({ valid: false });
+    // The metadata the key was minted with (here none) cannot satisfy a required value.
+    expect(await mirror.verify('ak_0123_secret', { requireMetadata: { item: 'doc_1' } })).toEqual({
+      valid: false,
+      code: 'metadata_mismatch',
+      mismatched_keys: ['item'],
+    });
+    expect(await mirror.verify('ak_0123_secret', { requireMetadata: {} })).toMatchObject({ valid: true });
     expect(await mirror.verify('')).toEqual({ valid: false });
   });
 

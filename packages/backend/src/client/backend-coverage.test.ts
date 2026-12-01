@@ -3,6 +3,9 @@ import { createAtlasClient } from './index';
 
 // [namespace, method, HTTP method, expected path, arguments]: every operation added for full Backend API coverage.
 const TABLE: Array<[string, string, string, string, unknown[]]> = [
+  ['connections', 'childAccounts', 'GET', '/v1/connections/p1/child_accounts', ['p1']],
+  ['connections', 'connectChildAccounts', 'POST', '/v1/connections/p1/child_accounts/connect', ['p1', ['a1']]],
+  ['connections', 'dpopProof', 'POST', '/v1/connections/p1/dpop_proof', ['p1', { method: 'GET', url: 'https://pds.example.com/xrpc/app.bsky.actor.getProfile' }]],
   ['connectionActions', 'types', 'GET', '/v1/connection_actions/types', [{}]],
   ['connectionProviderChanges', 'list', 'GET', '/v1/connection_provider_changes', [{}]],
   ['connectionProviderChanges', 'get', 'GET', '/v1/connection_provider_changes/p1', ['p1']],

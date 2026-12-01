@@ -299,6 +299,8 @@ export interface PreflightGate {
   dropSession?(): void;
   /** Whether every dry write of the current change was validated inside the plan's session (so its references saw the plan's earlier changes). */
   scoped?(): boolean;
+  /** Whether the current dry-run change has sent a write the server answered (validated or not). */
+  wrote?(): boolean;
 }
 
 /**
@@ -313,11 +315,13 @@ export function switchableHttp(inner: ConfigHttp): { http: ConfigHttp; setDryRun
   let prior = 0;
   let writes = 0;
   let unscoped = false;
+  let answered = 0;
   const url = (path: string) => (dry ? `${path}${path.includes('?') ? '&' : '?'}dry_run=true` : path);
   const init = () => (dry && session ? { headers: { 'atlas-dry-run-session': session, ...(prior > 0 ? { 'atlas-dry-run-prior': String(prior) } : {}) } } : undefined);
   const watch = <T>(p: Promise<T>): Promise<T> =>
     dry
       ? p.then((r) => {
+          answered += 1;
           const res = r as { object?: string; validated?: boolean; plan_session?: unknown } | undefined;
           if (res?.object === 'dry_run' && res.validated !== false && res.plan_session !== undefined) {
             writes += 1;
@@ -340,6 +344,7 @@ export function switchableHttp(inner: ConfigHttp): { http: ConfigHttp; setDryRun
       dry = on;
       if (on) {
         writes = 0;
+        answered = 0;
         unscoped = false;
       }
     },
@@ -352,6 +357,7 @@ export function switchableHttp(inner: ConfigHttp): { http: ConfigHttp; setDryRun
       prior = 0;
     },
     scoped: () => session !== null && !unscoped && writes > 0,
+    wrote: () => answered > 0,
   };
 }
 
@@ -447,7 +453,10 @@ export async function runPreflight(
           report.unavailable = 'rate limited during validation; the remaining changes were not validated';
           return report;
         }
-        if ((status !== undefined && status >= 500) || (dependent && (status === 404 || MISSING_DEPENDENCY.test(issue.message)))) report.deferred.push(issue);
+        // A write earlier in this same change that the server could not validate (it answered without joining the
+        // session) leaves what it creates invisible to the next call: that call's 404 is unchecked, not a refusal.
+        const ownUnscoped = gate.scoped ? !gate.scoped() && gate.wrote?.() === true : false;
+        if ((status !== undefined && status >= 500) || ((dependent || ownUnscoped) && (status === 404 || MISSING_DEPENDENCY.test(issue.message)))) report.deferred.push(issue);
         else report.errors.push(issue);
         break;
       } finally {

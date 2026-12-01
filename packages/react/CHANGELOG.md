@@ -1,5 +1,19 @@
 # @atlasauth/react changelog
 
+## 0.47.1
+
+- **type_widening:** `AtlasOrganizationMembership` now also types the fields the Frontend API returns: `id`, `permissions` and `public_metadata` on the membership, and `public_metadata` on its `organization`.
+
+## 0.47.0
+
+- `<OrganizationConnections organizationId />` and `useOrganizationConnections()`: an organization's connections with status (connected, expiring, needs reconnecting), Connect or Reconnect, Disconnect, and a "Choose accounts" step that makes one connection per picked Facebook Page or LinkedIn organization page.
+- Requires @atlasauth/js 0.61.0.
+
+## 0.46.0
+
+- **behaviour:** `<AtlasProvider>` with no `publishableKey` asks any absolute `frontendApi` which instance it serves (`GET /v1/environment`), not only a path mount, so a single-page app on a development instance can read the key at runtime. A Frontend API that cannot say leaves the provider inert, as before.
+- `@atlasauth/react/i18n` is an export, and a deep import such as `@atlasauth/react/dist/i18n.js` resolves again instead of failing with `ERR_PACKAGE_PATH_NOT_EXPORTED`.
+
 ## 0.45.1
 
 - State-changing calls made by `AtlasProvider` send the `x-atlas-csrf` token from the `__atlas_csrf` cookie, as `@atlasauth/js` does, so a path mount needs no proxy that injects it.

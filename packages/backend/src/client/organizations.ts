@@ -579,6 +579,14 @@ export function organizationsResource(request: RequestFn) {
     delete(id: string): Promise<DeletedObject> {
       return request({ method: 'DELETE', path: `/v1/organizations/${enc(id)}` });
     },
+    /** `POST /v1/organizations/:id/deletion` — schedule the deletion with a grace window (`grace_seconds`, default 7 days, at most 90). A second call moves the date. Emits `organization.deletion_scheduled`. */
+    scheduleDeletion(id: string, body: { grace_seconds?: number } = {}, idempotencyKey?: string): Promise<Organization> {
+      return request({ method: 'POST', path: `/v1/organizations/${enc(id)}/deletion`, body, idempotencyKey });
+    },
+    /** `POST /v1/organizations/:id/deletion/cancel` — withdraw a scheduled deletion inside its window. Emits `organization.deletion_canceled`. */
+    cancelDeletion(id: string, idempotencyKey?: string): Promise<Organization> {
+      return request({ method: 'POST', path: `/v1/organizations/${enc(id)}/deletion/cancel`, idempotencyKey });
+    },
     /** `PUT /v1/organizations/:id/metadata` — replaces the named bags wholesale. */
     updateMetadata(id: string, body: ReplaceOrganizationMetadataBody): Promise<Organization> {
       return request({ method: 'PUT', path: `/v1/organizations/${enc(id)}/metadata`, body });

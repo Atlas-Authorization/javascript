@@ -9,7 +9,7 @@ import type { ManagementClient, RunContext } from '../context';
 import { captureIO } from '../io';
 import { run } from '../run';
 import { connectionClientExtraErrors, planConfigImport } from './config';
-import { applyRequires, resolveCodeFiles, sortSets, validateAgainstLimits, type ConfigLimits } from './config-rollout';
+import { applyRequires, resolveCodeFiles, runPreflight, sortSets, switchableHttp, validateAgainstLimits, type ConfigLimits } from './config-rollout';
 
 type Call = { method: string; path: string; body?: unknown };
 
@@ -450,5 +450,49 @@ describe('connection client extras at plan time', () => {
     expect(await connectionClientExtraErrors(http, [])).toEqual([]);
     const down = { get: async () => { throw new Error('boom'); } } as unknown as ConfigHttp;
     expect(await connectionClientExtraErrors(down, sec([{ provider: 'tiktok_shop' }]))).toEqual([]);
+  });
+});
+
+describe('OP-17: a 404 after a write the server could not validate, in the same change', () => {
+  it('is deferred (not checked), not a refusal that blocks the whole apply', async () => {
+    const inner: ConfigHttp = {
+      get: async () => ({}) as never,
+      // The server answers the first write without joining the session (an unvalidated plan answer).
+      put: async () => ({ object: 'dry_run', validated: false }) as never,
+      post: async () => {
+        throw new AtlasApiError(404, [{ code: 'NOT_FOUND', message: 'That provider is not configured for this instance.' }]);
+      },
+      patch: async () => ({}) as never,
+      delete: async () => ({}) as never,
+    };
+    const gate = switchableHttp(inner);
+    const change = {
+      type: 'oauth_providers',
+      key: 'apple',
+      action: 'create' as const,
+      apply: async () => {
+        await gate.http.put('/v1/oauth_providers/apple', {});
+        await gate.http.post('/v1/oauth_providers/apple/enabled', { enabled: true });
+      },
+    };
+    const report = await runPreflight([change as never], gate, new Map(), () => false);
+    expect(report.errors).toEqual([]);
+    expect(report.deferred.map((d) => d.key)).toEqual(['apple']);
+  });
+
+  it('a 404 with no earlier write in the change is still a refusal', async () => {
+    const inner: ConfigHttp = {
+      get: async () => ({}) as never,
+      put: async () => ({}) as never,
+      post: async () => {
+        throw new AtlasApiError(404, [{ code: 'NOT_FOUND', message: 'not configured' }]);
+      },
+      patch: async () => ({}) as never,
+      delete: async () => ({}) as never,
+    };
+    const gate = switchableHttp(inner);
+    const change = { type: 'oauth_providers', key: 'apple', action: 'update' as const, apply: async () => void (await gate.http.post('/x', {})) };
+    const report = await runPreflight([change as never], gate, new Map(), () => false);
+    expect(report.errors.map((e) => e.key)).toEqual(['apple']);
   });
 });

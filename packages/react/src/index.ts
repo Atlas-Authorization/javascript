@@ -84,3 +84,6 @@ export type { ReferralPanelProps, UserReferral } from './referral-panel';
 // A referrer's earnings: their link, the reward terms and what they have been credited.
 export { ReferralRewards, useReferralRewards } from './referral-rewards';
 export type { ReferralRewardsProps } from './referral-rewards';
+// An organization's connected accounts (social platforms and other providers): connect, status, reconnect, and pick Pages after one consent.
+export { OrganizationConnections, useOrganizationConnections, organizationConnectionState, CHILD_ACCOUNT_PROVIDERS } from './organization-connections';
+export type { OrganizationConnectionsProps, UseOrganizationConnectionsResult, OrganizationConnectionState } from './organization-connections';

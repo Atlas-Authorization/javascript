@@ -1,5 +1,9 @@
 # @atlasauth/angular changelog
 
+## 0.23.4
+
+- **type_widening:** `AtlasOrganizationMembership` now also types the fields the Frontend API returns: `id`, `permissions` and `public_metadata` on the membership, and `public_metadata` on its `organization`.
+
 ## 0.23.3
 
 - Imports the policy viewer from @atlasauth/js/policy-dom (@atlasauth/js 0.55.0).

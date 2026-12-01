@@ -336,6 +336,10 @@ export interface ListUsersParams extends CursorParams {
   email_verified?: boolean;
   /** Only members of this organization. */
   organization_id?: string;
+  /** Batch lookup: at most 100 user ids. The users that exist come back in one page; an unknown or deleted id is simply absent. */
+  ids?: string[];
+  /** Return only id, names, username, image_url and external_id (no emails, phones or metadata). */
+  slim?: boolean;
   /** Unix ms bounds on `created_at` (inclusive). */
   created_after?: number;
   created_before?: number;
@@ -472,7 +476,8 @@ export function usersResource(request: RequestFn) {
   return {
     /** `GET /v1/users` — search, filter and sort; cursor- (or offset-) paginated. */
     list(params: ListUsersParams = {}): Promise<CursorPage<User> & { total_count?: number }> {
-      return request({ method: 'GET', path: '/v1/users', query: { ...params } });
+      const { ids, ...rest } = params;
+      return request({ method: 'GET', path: '/v1/users', query: { ...rest, ...(ids ? { ids: ids.join(',') } : {}) } });
     },
     /** `GET /v1/users/deleted` — users deleted at or after `since` (Unix ms or ISO 8601): id, external_id, deleted_at only. Reconcile a missed `user.deleted`; page with `starting_after`. */
     listDeleted(params: { since: number | string; limit?: number; starting_after?: string }): Promise<{

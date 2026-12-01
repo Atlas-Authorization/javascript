@@ -331,7 +331,7 @@ export async function doctor(ctx: RunContext, args: ParsedArgs): Promise<number>
 
 // ---- atlas env ----------------------------------------------------------------
 
-const FORMATS = ['dotenv', 'coolify', 'vercel', 'k8s'] as const;
+const FORMATS = ['dotenv', 'coolify', 'vercel', 'k8s', 'vite'] as const;
 type EnvFormat = (typeof FORMATS)[number];
 
 /**
@@ -408,6 +408,14 @@ export async function envCommand(ctx: RunContext, args: ParsedArgs): Promise<num
     for (const [k, v] of Object.entries(pub)) out(`${k}=${v}`);
     out('# ATLAS_JWKS_URL is not part of the set: the SDKs derive the key set URL from ATLAS_ISSUER, so remove it if your hosting still has it.');
     out('# Secrets are not printed. Each *_FILE variable names the 0600 file that holds it.');
+    for (const s of secrets) out(`${s.key}_FILE=${s.file}`);
+  } else if (format === 'vite') {
+    // Vite inlines only VITE_-prefixed variables into the browser bundle: the publishable key and the Frontend API are public, nothing else may carry the prefix.
+    out(`# ${label} (${environment}): browser bundle (Vite inlines VITE_ variables at build time; these two are public).`);
+    out(`VITE_ATLAS_PUBLISHABLE_KEY=${pub.ATLAS_PUBLISHABLE_KEY}`);
+    if (pub.ATLAS_FRONTEND_API) out(`VITE_ATLAS_FRONTEND_API=${pub.ATLAS_FRONTEND_API}`);
+    out('# Server (your Hono API), never VITE_-prefixed:');
+    for (const [k, v] of Object.entries(pub)) if (k !== 'ATLAS_PUBLISHABLE_KEY') out(`${k}=${v}`);
     for (const s of secrets) out(`${s.key}_FILE=${s.file}`);
   } else if (format === 'coolify') {
     out(`# ${label} (${environment}): paste into Coolify → Environment Variables (Developer view).`);

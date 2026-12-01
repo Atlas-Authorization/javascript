@@ -70,6 +70,16 @@ describe('atlas env without --product (live instance)', () => {
     expect(out).not.toContain('_FILE=');
   });
 
+  it('vite prefixes only the public browser values and keeps the server values and secret files separate', async () => {
+    const c = ctx();
+    expect(await run(['env', '--format', 'vite'], c)).toBe(0);
+    const out = (c.io as ReturnType<typeof captureIO>).stdout();
+    expect(out).toContain('VITE_ATLAS_PUBLISHABLE_KEY=pk_live_1');
+    expect(out).toContain('VITE_ATLAS_FRONTEND_API=https://auth.example.com');
+    expect(out).toContain('ATLAS_ISSUER=https://auth.example.com');
+    expect(out).not.toMatch(/VITE_ATLAS_(ISSUER|API|SECRET)/);
+  });
+
   it('k8s and vercel work too', async () => {
     const k = ctx();
     expect(await run(['env', '--format', 'k8s'], k)).toBe(0);

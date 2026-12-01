@@ -240,8 +240,9 @@ interface SessionSignal {
 export interface AtlasProviderProps {
   /**
    * The instance's publishable key. Optional when `frontendApi` is a path mount (`"/atlas"`, or
-   * `"https://app.example.com/__atlas"`): the provider then asks that Frontend API which instance it serves (`GET /v1/environment`, no key
-   * needed). Anywhere else, a missing key leaves the provider inert, as before.
+   * `"https://app.example.com/__atlas"`) or the instance's own Frontend API host (a development instance's, or a custom domain): the
+   * provider then asks that Frontend API which instance it serves (`GET /v1/environment`, no key needed). Where the server cannot tell,
+   * a missing key leaves the provider inert, as before.
    */
   publishableKey?: string;
   /**
@@ -430,8 +431,9 @@ function AtlasProviderKeyless(props: AtlasProviderProps) {
   const mount = useMemo(() => {
     try {
       const base = resolveFrontendApi(props.frontendApi, { component: '<AtlasProvider>' });
-      // Same-origin, a path on this origin, or an absolute URL that carries a path (https://app.example.com/__atlas).
-      return base === '' || base.startsWith('/') || /^https?:\/\/[^/]+\/./.test(base) ? base : null;
+      // Same-origin, a path on this origin, or any absolute Frontend API URL: the server names the instance from the path
+      // mount or from the host (an instance's own Frontend API host), and answers 400 where it cannot (then the provider stays inert and warns).
+      return base === '' || base.startsWith('/') || /^https?:\/\/[^/]+/.test(base) ? base.replace(/\/+$/, '') : null;
     } catch {
       return null;
     }

@@ -125,3 +125,89 @@ export function drizzleMirrorStore(options: DrizzleMirrorOptions): ChangeMirrorS
   };
   return build(options.db);
 }
+
+// ── API key mirror ──────────────────────────────────────────────────────────
+
+import type { KeyMirrorStore, MirroredApiKey } from '../key-mirror';
+
+export interface DrizzleKeyMirrorOptions {
+  /** A Drizzle database (`pg`, `postgres-js`, `node-postgres`, `better-sqlite3` ...). */
+  db: any;
+  orm: Pick<DrizzleOperators, 'and' | 'eq' | 'isNull'>;
+  /** Your Drizzle table for the keys. Needs a unique/primary key on the `id` column. */
+  table: any;
+  /**
+   * Property name on `table` for each mirrored field, when it differs from the field's own name
+   * (`{ subject_id: 'subjectId' }`). Fields you have no column for are not kept; `id`, `hash`, `prefix`, `subject_type`,
+   * `subject_id`, `scopes`, `expires_at` and `revoked_at` are required. `scopes` and `allowed_ips` need a JSON or array column,
+   * `metadata` and `constraints` a JSON column, `expires_at` / `revoked_at` a number (epoch ms) column.
+   */
+  columns?: Partial<Record<keyof MirroredApiKey, string>>;
+  /** Where the revoked-feed position lives (one row in a table of yours). */
+  cursor: { get(db: any): Promise<string | null>; set(db: any, cursor: string): Promise<void> };
+  /** Where the last completed sync lives; without it the mirror keeps it in memory (a restart reads as never synced). */
+  lastSyncAt?: { get(db: any): Promise<number | null>; set(db: any, at: number): Promise<void> };
+}
+
+const REQUIRED_KEY_FIELDS = ['id', 'hash', 'prefix', 'subject_type', 'subject_id', 'scopes', 'expires_at', 'revoked_at'] as const;
+
+/**
+ * A `createKeyMirror` store that keeps the keys in YOUR Drizzle table. No dependency on `drizzle-orm`: pass the module
+ * in. The assertion `jti` replay guard is not kept here (the mirror holds it in process memory); add
+ * `claimAssertionJti` to the returned store if you verify key-pair assertions on more than one instance.
+ */
+export function drizzleKeyMirrorStore(options: DrizzleKeyMirrorOptions): KeyMirrorStore {
+  const { db, orm, table } = options;
+  const col = (field: keyof MirroredApiKey): string => options.columns?.[field] ?? field;
+  for (const f of REQUIRED_KEY_FIELDS) {
+    if (table[col(f)] === undefined) throw new Error(`drizzleKeyMirrorStore: the table has no column '${col(f)}' for '${f}'.`);
+  }
+  const has = (field: keyof MirroredApiKey) => table[col(field)] !== undefined;
+  const fields = (Object.keys(MIRRORED_FIELD_NAMES) as Array<keyof MirroredApiKey>).filter(has);
+  const toRow = (key: MirroredApiKey) => Object.fromEntries(fields.filter((f) => key[f] !== undefined).map((f) => [col(f), key[f]]));
+  const fromRow = (row: Record<string, unknown>): MirroredApiKey => {
+    const out: Record<string, unknown> = {};
+    for (const f of fields) if (row[col(f)] !== undefined) out[f] = row[col(f)];
+    for (const f of ['expires_at', 'revoked_at'] as const) out[f] = out[f] === null || out[f] === undefined ? null : Number(out[f]);
+    return out as unknown as MirroredApiKey;
+  };
+  const one = async (where: any) => {
+    const rows = await db.select().from(table).where(where).limit(1);
+    return rows[0] ? fromRow(rows[0]) : null;
+  };
+  const live = (extra: any[]) => orm.and(...extra, orm.isNull(table[col('revoked_at')]));
+
+  return {
+    async put(key) {
+      const row = toRow(key);
+      await db.insert(table).values(row).onConflictDoUpdate({ target: table[col('id')], set: row });
+    },
+    get: (id) => one(orm.eq(table[col('id')], id)),
+    getByHash: (hash) => one(orm.eq(table[col('hash')], hash)),
+    async markRevoked(id, revokedAt, reason) {
+      const set: Record<string, unknown> = { [col('revoked_at')]: revokedAt };
+      if (reason && has('revoked_reason')) set[col('revoked_reason')] = reason;
+      await db.update(table).set(set).where(live([orm.eq(table[col('id')], id)]));
+    },
+    async markMembershipEnded(userId, organizationId, revokedAt) {
+      if (!has('organization_id')) return;
+      const set: Record<string, unknown> = { [col('revoked_at')]: revokedAt };
+      if (has('revoked_reason')) set[col('revoked_reason')] = 'membership_ended';
+      await db
+        .update(table)
+        .set(set)
+        .where(live([orm.eq(table[col('subject_type')], 'user'), orm.eq(table[col('subject_id')], userId), orm.eq(table[col('organization_id')], organizationId)]));
+    },
+    getCursor: () => options.cursor.get(db),
+    setCursor: (c) => options.cursor.set(db, c),
+    ...(options.lastSyncAt ? { getLastSyncAt: () => options.lastSyncAt!.get(db), setLastSyncAt: (at: number) => options.lastSyncAt!.set(db, at) } : {}),
+  };
+}
+
+/** Every `MirroredApiKey` field name (a runtime list, kept in step with the interface by the compiler). */
+const MIRRORED_FIELD_NAMES: Record<keyof MirroredApiKey, true> = {
+  id: true, hash: true, prefix: true, subject_type: true, subject_id: true, name: true, scopes: true, allowed_ips: true,
+  expires_at: true, revoked_at: true, organization_id: true, revoked_reason: true, metadata: true, constraints: true,
+  created_by_user_id: true, dies_with: true, credential: true, enabled: true, publicKeyPem: true, audience: true,
+  max_token_lifetime_seconds: true,
+};

@@ -1,4 +1,5 @@
 import { readSessionCookie } from '@atlasauth/backend';
+import { ATLAS_PRINCIPAL_KEY, apiKeyBearer, createApiKeyResolver, sessionPrincipal, type AtlasApiKeysOptions, type AtlasPrincipal } from './principal';
 import {
   AtlasBackend,
   createBetterAuthBridge,
@@ -89,8 +90,12 @@ export interface AtlasMiddlewareOptions {
   jwksUrl: string;
   /** Expected `iss`. Required: an unchecked issuer accepts any Atlas instance. */
   issuer: string;
-  /** Former issuers still accepted during a sign-in host change. Absent means only `issuer`. */
-  previousIssuers?: string[];
+  /**
+   * Former issuers still accepted during a sign-in host change. A list, or `'discovery'` to read them (each with its own
+   * end date) from the instance's discovery document, so nothing is maintained by hand. Absent: the comma-separated
+   * `ATLAS_PREVIOUS_ISSUERS` (which may itself be `discovery`), else only `issuer`.
+   */
+  previousIssuers?: readonly string[] | 'discovery';
   /**
    * §7.3 optional `azp` allowlist. When set, a token minted for a different
    * origin is refused, so a token issued to one of the customer's apps cannot be
@@ -142,6 +147,11 @@ export interface AtlasMiddlewareOptions {
    * requests are skipped. Read the token with {@link getCsrfToken}. Needs `secretKey` or `ATLAS_CSRF_SECRET`.
    */
   csrf?: boolean | ServerCsrfOptions;
+  /**
+   * Also accept an end-user API key (`Authorization: Bearer ak_...`, any non-JWT bearer) and resolve both
+   * credentials into one `getPrincipal(c)`. Needs `secretKey` (online verify, cached) or a `mirror`.
+   */
+  apiKeys?: AtlasApiKeysOptions;
 }
 
 /** Options for {@link AtlasMiddlewareOptions.betterAuthBridge}. */
@@ -360,6 +370,7 @@ export function atlasMiddleware(options: AtlasMiddlewareOptions): MiddlewareHand
   });
   const revocation = options.revocation ? (options.revocation === true ? {} : options.revocation) : undefined;
   const csrfGate = options.csrf ? createServerCsrfGate(options.csrf, options.secretKey, backend) : null;
+  const resolveKey = options.apiKeys ? createApiKeyResolver(options.apiKeys, options.secretKey, options.bapiBaseUrl) : null;
   const bridges: Array<(c: HonoContextLike) => Promise<Response | undefined>> = [];
   if (options.betterAuthBridge) bridges.push(betterAuthBridge({ ...options, config: options.betterAuthBridge === true ? {} : options.betterAuthBridge }));
   if (options.migrationBridge) bridges.push(migrationBridge({ ...options, config: options.migrationBridge }));
@@ -370,10 +381,25 @@ export function atlasMiddleware(options: AtlasMiddlewareOptions): MiddlewareHand
       if (redirect) return redirect;
     }
     let auth: AtlasAuth;
-    try {
-      auth = await resolveAuth(backend, c, revocation);
-    } catch {
-      auth = signedOutAuth('token_invalid', 'error');
+    const keySecret = resolveKey ? apiKeyBearer(c.req.header('authorization') ?? c.req.header('Authorization')) : undefined;
+    if (resolveKey && keySecret) {
+      // An API key is not a session: the auth object stays signed out, the principal carries the key.
+      auth = signedOutAuth('token_invalid', 'api_key');
+      let principal: AtlasPrincipal | null = null;
+      try {
+        principal = await resolveKey(keySecret, options.apiKeys?.clientIp?.(c));
+      } catch {
+        // Atlas unreachable: fail closed, the request is anonymous.
+      }
+      if (principal) auth = signedOutAuth('signed_out');
+      c.set(ATLAS_PRINCIPAL_KEY, principal);
+    } else {
+      try {
+        auth = await resolveAuth(backend, c, revocation);
+      } catch {
+        auth = signedOutAuth('token_invalid', 'error');
+      }
+      c.set(ATLAS_PRINCIPAL_KEY, sessionPrincipal(auth));
     }
     c.set(ATLAS_CONTEXT_KEY, auth);
     if (csrfGate) {
@@ -516,7 +542,7 @@ export async function getInitialState(c: HonoContextLike, options: ServerInitial
 
 // ── Protecting an API / MCP server with Atlas-issued OAuth access tokens ────
 
-import { createAccessTokenVerifier, type AccessTokenVerifierOptions } from '@atlasauth/backend';
+import { createAccessTokenVerifier, type AccessTokenClaims, type AccessTokenVerifierOptions } from '@atlasauth/backend';
 export {
   createAccessTokenVerifier,
   protectedResourceMetadata,
@@ -540,7 +566,7 @@ export interface HonoTokenContextLike {
  * API (audience, scopes, DPoP when bound). Failures return 401/403 with the
  * RFC 6750 / RFC 9728 challenge; on success `c.get('atlasToken')` holds it.
  */
-export function requireAccessToken(options: AccessTokenVerifierOptions) {
+export function requireAccessToken(options: AccessTokenVerifierOptions & { /** Refuse (403 `org_required`) a token that names no organization (`org_id`). For a product whose MCP / API is organization-scoped. */ requireOrganization?: boolean }) {
   const verify = createAccessTokenVerifier(options);
   return async (c: HonoTokenContextLike, next: NextLike): Promise<Response | void> => {
     const result = await verify({
@@ -560,10 +586,33 @@ export function requireAccessToken(options: AccessTokenVerifierOptions) {
     }
     // RFC 9449 §8 — the server nonce goes on successful responses too.
     if (result.dpopNonce) c.header?.('DPoP-Nonce', result.dpopNonce);
-    c.set('atlasToken', { claims: result.claims, subject: result.subject, clientId: result.clientId, scopes: result.scopes });
+    const orgId = typeof result.claims.org_id === 'string' ? result.claims.org_id : null;
+    if (options.requireOrganization && !orgId) {
+      return c.json({ error: 'org_required', error_description: 'The access token names no organization.' }, 403);
+    }
+    c.set('atlasToken', { claims: result.claims, subject: result.subject, clientId: result.clientId, scopes: result.scopes, orgId });
     await next();
   };
 }
+
+/** What `requireAccessToken` stored: the verified OAuth access token for your own API / MCP server. */
+export interface AtlasAccessToken {
+  claims: AccessTokenClaims;
+  /** The user (`sub`), or the machine id for a machine token. */
+  subject: string;
+  clientId?: string;
+  scopes: string[];
+  /** The organization the token was issued for (`org_id`), or null. */
+  orgId: string | null;
+}
+
+/** Read the access token `requireAccessToken` verified, or null when the gate has not run. */
+export function getAccessToken(c: { get(key: string): unknown }): AtlasAccessToken | null {
+  return (c.get('atlasToken') as AtlasAccessToken | undefined) ?? null;
+}
+
+// One principal for a session or an API key (see ./principal).
+export { getPrincipal, requireScope, requireKind, type AtlasPrincipal, type AtlasApiKeysOptions, type ApiKeysClientLike } from './principal';
 
 // Rate limiting and grant usage (see ./limits).
 export { atlasRateLimit, atlasGrantUsage, atlasStepUp, type StepUpCheck, type StepUpOptions, type AtlasLimitOptions, type GrantUsageCheck, type GrantUsageOptions, type RateLimitCheck, type RateLimiter, type LimitClaims, type LimitVerdict, atlasRequireFeature, type FeatureCheck, type FeatureOptions } from './limits';

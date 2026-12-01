@@ -147,6 +147,56 @@ export interface ConnectionToken {
   refreshed: boolean;
   /** jwt_bearer: the user the token acts as (domain-wide delegation). */
   subject?: string;
+  /** `DPoP` for a sender-constrained token (Bluesky): send it with a proof from `dpopProof`. Absent for a bearer token. */
+  token_type?: 'DPoP';
+}
+
+/** One account a connection's grant reaches (a Facebook Page, a LinkedIn organization page). */
+export interface ConnectionChildAccount {
+  object: 'child_account';
+  id: string;
+  name: string;
+  picture_url?: string | null;
+  /** `own`: the account has its own token. `shared`: it uses the parent's token. */
+  token: 'own' | 'shared';
+  metadata: Record<string, string>;
+  /** The owner's connection for this account, or null. */
+  connection_id: string | null;
+}
+
+export interface ConnectionChildAccountList {
+  object: 'list';
+  parent_connection_id: string;
+  /** What the provider calls one account: Page, organization page. */
+  account_label: string;
+  data: ConnectionChildAccount[];
+  has_more: boolean;
+}
+
+export interface ConnectionChildAccountsConnected {
+  object: 'list';
+  parent_connection_id: string;
+  /** The connections, each with `created: false` when the account already had one. */
+  data: Array<Connection & { created: boolean }>;
+  has_more: boolean;
+}
+
+/** A DPoP proof for one request, with the token it is bound to. */
+export interface ConnectionDpopProof {
+  object: 'connection_dpop_proof';
+  connection_id: string;
+  /** The proof JWT: send it as the `DPoP` header. */
+  dpop: string;
+  access_token: string;
+  token_type: 'DPoP';
+  /** The `Authorization` header value: `DPoP <access_token>`. */
+  authorization: string;
+  method: string;
+  url: string;
+  /** When the access token expires (epoch milliseconds), or null. */
+  expires_at: number | null;
+  /** When the proof stops being accepted (epoch milliseconds). */
+  proof_expires_at: number;
 }
 
 /** What the provider said when a token was revoked. The local token is cleared in every case. */
@@ -683,6 +733,26 @@ export function connectionsResource(request: RequestFn) {
      */
     downscopeToken(id: string, scopes: string[]): Promise<{ object: 'connection_token'; connection_id: string; access_token: string; expires_at: number | null; scopes: string[]; downscoped: true }> {
       return request({ method: 'POST', path: `/v1/connections/${enc(id)}/token/downscope`, body: { scopes } });
+    },
+    /**
+     * One consent, many accounts: the provider accounts the connection's grant reaches (Facebook Pages with their Instagram
+     * account, LinkedIn organization pages), each marked with the connection already made for it. Needs `oauth_tokens:read`.
+     */
+    childAccounts(id: string): Promise<ConnectionChildAccountList> {
+      return request({ method: 'GET', path: `/v1/connections/${enc(id)}/child_accounts` });
+    },
+    /** Make one connection per picked account (ids from `childAccounts`). An account that is already connected keeps its connection and gets the new token. Needs `oauth_tokens:read` and `organizations:write`. */
+    connectChildAccounts(id: string, accounts: Array<string | { id: string }>): Promise<ConnectionChildAccountsConnected> {
+      return request({ method: 'POST', path: `/v1/connections/${enc(id)}/child_accounts/connect`, body: { accounts } });
+    },
+    /**
+     * A DPoP proof for a Bluesky (AT Protocol) connection, to call the account's PDS yourself: send `Authorization: DPoP <access_token>`
+     * and `DPoP: <dpop>`. The key stays in Atlas; the proof is bound to the method, the URL (the PDS or authorization server only)
+     * and the token, and lasts about a minute. When a server answers `use_dpop_nonce`, call again with its `DPoP-Nonce` as `nonce`.
+     * Needs the `connections:token` scope and is not cached.
+     */
+    dpopProof(id: string, body: { method: string; url: string; nonce?: string }): Promise<ConnectionDpopProof> {
+      return request({ method: 'POST', path: `/v1/connections/${enc(id)}/dpop_proof`, body });
     },
     /** Read up to 100 connections' tokens in one call. Each id has its own result, so one dead connection does not fail the rest. */
     async tokens(ids: string[], options: { minTtlSeconds?: number } = {}): Promise<{ object: 'list'; data: ConnectionTokenBatchItem[]; has_more: false }> {

@@ -1629,6 +1629,30 @@ export type WebhookDataOrganization = {
   [key: string]: unknown;
 };
 
+/** An organization with a scheduled deletion (or one just canceled). */
+export type WebhookDataOrganizationDeletion = {
+  object: "organization";
+  id: string;
+  name: string;
+  slug: string | null;
+  image_url: string | null;
+  public_metadata: Record<string, unknown> | null;
+  max_allowed_memberships: number | null;
+  external_id?: string | null;
+  created_by: string | null;
+  /** Created (epoch ms). */
+  created_at: number;
+  /** Updated (epoch ms). */
+  updated_at: number;
+  /** When the deletion was requested; null once canceled (epoch ms), or null. */
+  deletion_scheduled_at: number | null;
+  /** When the organization is deleted unless canceled first; null once canceled (epoch ms), or null. */
+  deletion_effective_at: number | null;
+  /** organization.deletion_canceled: when it was canceled (epoch ms), or null. */
+  deletion_canceled_at?: number | null;
+  [key: string]: unknown;
+};
+
 /** A membership reached its end date and was removed. */
 export type WebhookDataOrganizationMembershipExpired = {
   object: "organization_membership";
@@ -2905,6 +2929,8 @@ export type AtlasWebhookEvent =
   | AtlasWebhookEnvelope<"oauth_tokens.revoked", WebhookDataOAuthTokensRevoked>
   | AtlasWebhookEnvelope<"organization.created", WebhookDataOrganization>
   | AtlasWebhookEnvelope<"organization.deleted", WebhookDataOrganization>
+  | AtlasWebhookEnvelope<"organization.deletion_canceled", WebhookDataOrganizationDeletion>
+  | AtlasWebhookEnvelope<"organization.deletion_scheduled", WebhookDataOrganizationDeletion>
   | AtlasWebhookEnvelope<"organization.it_alert", WebhookDataOrgItAlert>
   | AtlasWebhookEnvelope<"organization.seat_limit_reached", WebhookDataOrganizationSeats>
   | AtlasWebhookEnvelope<"organization.seats_low", WebhookDataOrganizationSeats>
@@ -3243,6 +3269,8 @@ export const ATLAS_WEBHOOK_EVENT_TYPES = [
   "oauth_tokens.revoked",
   "organization.created",
   "organization.deleted",
+  "organization.deletion_canceled",
+  "organization.deletion_scheduled",
   "organization.it_alert",
   "organization.seat_limit_reached",
   "organization.seats_low",

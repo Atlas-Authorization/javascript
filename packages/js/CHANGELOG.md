@@ -1,5 +1,14 @@
 # @atlasauth/js changelog
 
+## 0.61.0
+
+- `listOrganizationChildAccounts()` and `connectOrganizationChildAccounts()`: after an organization connects a Facebook or LinkedIn account, list the Pages or organization pages the consent reaches and make one connection per picked account.
+
+## 0.60.0
+
+- `createAtlasSession({ publishableKey, baseUrl, allowedOrigins })` gives a framework-free `getToken()` and `atlasFetch()` (bearer token attached, one retry on a 401 with a fresh token), and `getToken()` / `atlasFetch()` / `createAtlasFetch()` work on any page whose session an SDK already owns. The token is sent only to the page's own origin and the origins you list.
+- `getToken({ skipCache: true })` on the page session global mints a fresh token.
+
 ## 0.59.0
 
 - `NativeSessionManager.refreshResult()`, `refreshNativeSessionResult()` and the `onRefreshFailure` option: a typed refresh outcome that says whether the session ended (`session_revoked`, `session_expired`) or only failed. `refresh()` still answers `null`.

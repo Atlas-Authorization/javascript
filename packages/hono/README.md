@@ -24,3 +24,24 @@ app.use('*', atlasMiddleware(opts), atlasRateLimit(limiter));
 app.post('/orders', requireAccessToken(tokenOpts), atlasGrantUsage({ gate, counter: 'orders' }), handler);
 ```
 The address comes from `x-forwarded-for`; pass `{ ip: (c) => ... }` when you are not behind a proxy that sets it.
+
+## Sessions and API keys on the same routes
+
+```ts
+app.use('*', atlasMiddleware({ jwksUrl, issuer, secretKey, apiKeys: { cacheTtl: 60, revocationFeed: true } }));
+
+app.post('/posts', requireScope('posts:write'), (c) => {
+  const p = getPrincipal(c)!; // { kind: 'session' | 'api_key', orgId, userId, role, scopes }
+  return c.json({ by: p.kind, orgId: p.orgId });
+});
+app.get('/export', requireKind('api_key'), handler); // API-only: browser sessions get 403
+```
+
+A `Bearer` token that is not a JWT is treated as an API key. Pass `apiKeys: { mirror }` (a `createKeyMirror`, for example over `drizzleKeyMirrorStore`) to verify with no call to Atlas. Without a mirror each key is verified once per `cacheTtl` seconds; `revocationFeed` polls the revoked-keys feed (no timers, on a request) and drops a revoked key from the cache.
+
+## Your own MCP server or API (OAuth access tokens)
+
+```ts
+app.use('/mcp', requireAccessToken({ issuer, audience: 'https://api.example.com/mcp', requireOrganization: true, resourceMetadataUrl }));
+app.post('/mcp', (c) => c.json({ orgId: getAccessToken(c)?.orgId }));
+```

@@ -1,5 +1,9 @@
 # @atlasauth/vue changelog
 
+## 0.24.4
+
+- **type_widening:** `AtlasOrganizationMembership` now also types the fields the Frontend API returns: `id`, `permissions` and `public_metadata` on the membership, and `public_metadata` on its `organization`.
+
 ## 0.24.3
 
 - Imports the policy viewer from @atlasauth/js/policy-dom (@atlasauth/js 0.55.0).

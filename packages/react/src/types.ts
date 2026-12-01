@@ -41,12 +41,19 @@ export interface AtlasUser {
 }
 
 export interface AtlasOrganizationMembership {
+  /** The membership id (`orgmem_…`). */
+  id?: string;
   role: string;
+  /** Extra permissions this seat holds on top of its role. */
+  permissions?: string[];
+  /** This seat's public metadata (the organization's own is on `organization`). */
+  public_metadata?: Record<string, unknown>;
   organization: {
     id: string;
     name: string;
     slug: string;
     image_url: string | null;
+    public_metadata?: Record<string, unknown>;
   };
 }
 

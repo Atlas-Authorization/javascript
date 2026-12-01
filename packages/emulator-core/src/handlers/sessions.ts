@@ -25,6 +25,7 @@ const presentSession = (s: Obj): Obj => ({
   user_id: s.user_id,
   status: s.status,
   organization_id: s.organization_id ?? null,
+  last_active_organization_id: s.organization_id ?? null,
   created_at: s.created_at,
   expires_at: s.expires_at,
   last_active_at: s.last_active_at,

@@ -1,6 +1,6 @@
 {
   "name": "@atlasauth/backend",
-  "version": "0.72.2",
+  "version": "0.74.0",
   "main": "./dist/index.js",
   "bin": {
     "atlas-doctor": "./dist/doctor-cli.js"

@@ -18,7 +18,7 @@ import {
 import { assertProductName, productDir, readEnvFile, writeSecretFile } from '../secrets';
 import { folderHoldsKey } from './doctor-scan';
 import { EMAIL_PROVIDERS, EMAIL_PROVIDER_FIX, EMAIL_PROVIDER_LIST, envApiUrl, wantsJson } from './shared';
-import { INIT_TEMPLATES, scaffoldNext, scaffoldTemplate } from './init-next';
+import { INIT_TEMPLATES, scaffoldNext, scaffoldStack, scaffoldTemplate } from './init-next';
 
 /**
  * `atlas init` — set up an Atlas app for a product in one idempotent command.
@@ -313,6 +313,23 @@ function readProviderKey(ctx: RunContext, file: string): string {
   return key;
 }
 
+/**
+ * Every email flag problem, before anything is created: the same check the dry run and the real run share, so a
+ * dry run that passes means the real run will not stop half way. A transport that sends through the customer's own
+ * provider account needs the provider and its key; managed and development email need them only to register a new
+ * app's sender (an existing app may already hold one, which init then reuses).
+ */
+function assertEmailTransportFlags(ctx: RunContext, opts: InitOptions, willCreateApp: boolean): void {
+  const needsKey = opts.email === 'provider' || (willCreateApp && (opts.email === 'managed' || opts.email === 'development'));
+  if (!needsKey) return;
+  if (!opts.emailProvider || !opts.emailKeyFile) {
+    throw new CliError(
+      `--email ${opts.email} sends through your own email provider. Pass --email-provider ${EMAIL_PROVIDER_LIST} and --email-key-file <path> (or - to read it from stdin). Nothing was changed.`,
+    );
+  }
+  if (opts.emailKeyFile !== '-') readProviderKey(ctx, opts.emailKeyFile);
+}
+
 /** Refuse up front when a NEW secret would land on an existing, different file. */
 function assertFreeForNewSecret(path: string, force: boolean): void {
   if (existsSync(path) && !force) {
@@ -330,8 +347,10 @@ export async function init(ctx: RunContext, args: ParsedArgs): Promise<number> {
     }
     return scaffoldTemplate(ctx, template, str(args.values, 'dir'));
   }
-  if (args.values.next === true) {
-    scaffoldNext(ctx, args);
+  const stack = str(args.values, 'stack');
+  if (stack !== undefined || args.values.next === true) {
+    if (stack !== undefined) scaffoldStack(ctx, args, stack);
+    else scaffoldNext(ctx, args);
     // The files need no instance; with --product the instance is set up as well.
     if (!str(args.values, 'product')) return 0;
   }
@@ -420,6 +439,7 @@ export async function init(ctx: RunContext, args: ParsedArgs): Promise<number> {
     }
     const files = opts.noEnvFiles ? [] : [secretFile, ...(opts.keyPreset !== 'all' ? [provisioningFile] : []), ...(opts.redirects.length ? [clientFile] : []), ...(opts.webhookUrl ? [webhookFile] : [])];
     log(`  app:        ${appPlan}`);
+    assertEmailTransportFlags(ctx, opts, !appPlan.startsWith('reuse'));
     for (const f of files) log(`  would write: ${f}${existsSync(f) ? ' (exists: kept unless --force, which backs it up first)' : ''}`);
     log('Dry run: nothing was created or written.');
     if (json) printJson(ctx.io, { dry_run: true, app: appPlan, strategies: opts.strategies, oauth_providers: opts.oauthProviders, files });
@@ -438,6 +458,7 @@ export async function init(ctx: RunContext, args: ParsedArgs): Promise<number> {
   const previous = readManifest(ctx.env, opts.product);
   let app = findApp(apps, previous?.instances[env]?.instance_id, opts.appName, env);
   let created = false;
+  assertEmailTransportFlags(ctx, opts, !app);
   // True only for the all-scope key that came with an app created in THIS run: that is the only key init ever revokes.
   let bootstrap = false;
   if (!app) {

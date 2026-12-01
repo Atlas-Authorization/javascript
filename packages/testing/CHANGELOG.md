@@ -1,5 +1,9 @@
 # @atlasauth/testing changelog
 
+## 0.8.0
+
+- `getSessionToken({ organizationId })` returns a token already scoped to that organization (one call, no active-organization switch or refresh), and `createOrganization: { name }` makes a throwaway one with the user as its admin. The result also carries `refreshToken` and `organizationId`.
+
 ## 0.7.0
 
 - **behaviour:** Cypress helpers use the instance's suffixed cookie names when cookie isolation is on.

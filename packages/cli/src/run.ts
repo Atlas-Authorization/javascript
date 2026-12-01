@@ -7,6 +7,7 @@ import { login, logout, whoami } from './commands/auth';
 import { keys, token } from './commands/operator';
 import { applyCommand, config, planCommand } from './commands/config';
 import { init } from './commands/init';
+import { upgrade } from './commands/upgrade';
 import { golive } from './commands/golive';
 import { importUsers } from './commands/import';
 import { info } from './commands/info';
@@ -102,6 +103,7 @@ const COMMANDS: Record<string, Handler> = {
   actions,
   pages,
   init,
+  upgrade,
   'setup-guide': setupGuide,
   preflight,
   health: (ctx: RunContext, args: ParsedArgs) => preflight(ctx, args, 'health'),

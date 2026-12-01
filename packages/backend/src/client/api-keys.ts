@@ -382,9 +382,12 @@ export type ApiKeyVerification =
         | 'usage_exhausted'
         | 'ip_not_allowed'
         | 'client_ip_required'
+        | 'metadata_mismatch'
         | ApiKeyAssertionRefusal;
       id: string;
       missing_scopes?: string[];
+      /** `metadata_mismatch`: the `require_metadata` keys that did not match (names only). */
+      mismatched_keys?: string[];
       retry_after_ms?: number;
       remaining?: number;
     }
@@ -508,11 +511,13 @@ export function apiKeysResource(request: RequestFn) {
     /** Check a presented secret. Rate-limited — it is an online credential check. */
     /**
      * Verify a presented key. `required_scopes`: every one must be on the key,
-     * else `{ valid: false, code: 'insufficient_scope' }`.
+     * else `{ valid: false, code: 'insufficient_scope' }`. `require_metadata`: each
+     * key must hold exactly that value in the key's metadata, else
+     * `{ valid: false, code: 'metadata_mismatch', mismatched_keys }` (an answer, not an error).
      */
     verify(
       secretOrToken: string | { token: string },
-      options: { required_scopes?: string[]; client_ip?: string } = {},
+      options: { required_scopes?: string[]; require_metadata?: Record<string, unknown>; client_ip?: string } = {},
     ): Promise<ApiKeyVerification> {
       const credential = typeof secretOrToken === 'string' ? { secret: secretOrToken } : { token: secretOrToken.token };
       return request({ method: 'POST', path: '/v1/api_keys/verify', body: { ...credential, ...options } });

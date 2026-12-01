@@ -62,6 +62,15 @@ export interface SecretKeyWithSecret extends SecretKey {
   note: string;
 }
 
+/** A named scope set a secret key can be created with (`preset` on create). */
+export interface KeyPreset {
+  object: 'key_preset';
+  name: string;
+  scopes: string[];
+  /** Whether the calling key may mint a key with this preset (it holds every scope, and secret_keys:write). */
+  mintable_by_this_key?: boolean;
+}
+
 export interface CreateSecretKeyBody {
   name?: string;
   /** Instance scopes, or presets `read_only`, `privacy:execute`, `privacy:grants:revoke`. Send this or `preset`. */
@@ -272,6 +281,10 @@ export function secretKeysResource(request: RequestFn) {
       const query: Record<string, string> = {};
       for (const [k, v] of Object.entries(params.metadata ?? {})) query[`metadata[${k}]`] = v;
       return request({ method: 'GET', path: '/v1/secret_keys', ...(Object.keys(query).length ? { query } : {}) });
+    },
+    /** The presets and their exact scopes (GET /v1/key_presets). */
+    presets(): Promise<{ object: 'list'; data: KeyPreset[]; has_more: boolean }> {
+      return request({ method: 'GET', path: '/v1/key_presets' });
     },
     get(id: string): Promise<SecretKey> {
       return request({ method: 'GET', path: `/v1/secret_keys/${enc(id)}` });

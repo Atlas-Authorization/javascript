@@ -10,8 +10,8 @@ const META = `${API}/.well-known/oauth-protected-resource`;
 async function fixture(extra: Record<string, unknown> = {}) {
   const { privateKey, publicKey } = await generateKeyPair('RS256');
   const jwks = { keys: [{ ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256' }] };
-  const mint = (scope: string, aud = API) =>
-    new SignJWT({ scope, token_use: 'access_token', client_id: 'cli_1' })
+  const mint = (scope: string, aud = API, extraClaims: Record<string, unknown> = {}) =>
+    new SignJWT({ scope, token_use: 'access_token', client_id: 'cli_1', ...extraClaims })
       .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
       .setIssuer(ISSUER)
       .setSubject('user_1')
@@ -25,6 +25,20 @@ async function fixture(extra: Record<string, unknown> = {}) {
 }
 
 describe('requireAccessToken (hono)', () => {
+  it('exposes the organization and can require one', async () => {
+    const { app, mint } = await fixture({ requireOrganization: true });
+    const none = await app.request(`${API}/mcp`, { headers: { authorization: `Bearer ${await mint('tools:read')}` } });
+    expect(none.status).toBe(403);
+    expect(await none.json()).toMatchObject({ error: 'org_required' });
+    const ok = await app.request(`${API}/mcp`, { headers: { authorization: `Bearer ${await mint('tools:read', API, { org_id: 'org_1' })}` } });
+    expect(ok.status).toBe(200);
+  });
+
+  it('refuses a session token (no aud for this API) and a token_use other than access_token', async () => {
+    const { app, mint } = await fixture();
+    expect((await app.request(`${API}/mcp`, { headers: { authorization: `Bearer ${await mint('tools:read', API, { token_use: 'template' })}` } })).status).toBe(401);
+  });
+
   it('runs the handler with the verified token on the context', async () => {
     const { app, mint } = await fixture();
     const res = await app.request(`${API}/mcp`, { headers: { authorization: `Bearer ${await mint('tools:read')}` } });

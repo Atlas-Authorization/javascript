@@ -89,3 +89,39 @@ describe('atlas init --next with existing files', () => {
     expect(existsSync(join(root, '.env.example'))).toBe(false);
   });
 });
+
+describe('atlas init --stack vite-hono', () => {
+  const ctxOf = (): RunContext => ({
+    io: captureIO(),
+    env: {},
+    config: new MemoryConfigStore({ active_profile: 'default', profiles: {} }),
+    prompt: { text: async () => '', secret: async () => '' },
+    makeClient: () => ({}) as ManagementClient,
+    readFile: () => '',
+  });
+
+  it('writes the Hono middleware, the provider and VITE_ variable names', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'init-vite-hono-'));
+    expect(await run(['init', '--stack', 'vite-hono', '--dir', root], ctxOf())).toBe(0);
+    const server = readFileSync(join(root, 'server', 'atlas.ts'), 'utf8');
+    expect(server).toContain("from '@atlasauth/hono'");
+    expect(server).toContain('apiKeys: { cacheTtl: 60, revocationFeed: true }');
+    expect(server).toContain("replace(/\\/+$/, '')");
+    const provider = readFileSync(join(root, 'src', 'atlas-provider.tsx'), 'utf8');
+    expect(provider).toContain('import.meta.env.VITE_ATLAS_PUBLISHABLE_KEY');
+    expect(provider).toContain('import.meta.env.VITE_ATLAS_FRONTEND_API');
+    const env = readFileSync(join(root, '.env.example'), 'utf8');
+    expect(env).toContain('VITE_ATLAS_PUBLISHABLE_KEY=');
+    expect(env).not.toMatch(/VITE_ATLAS_(SECRET|WEBHOOK)/);
+    expect(existsSync(join(root, 'atlas.yaml'))).toBe(true);
+  });
+
+  it('refuses an unknown stack and leaves existing files alone without --force', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'init-vite-hono-'));
+    expect(await run(['init', '--stack', 'nope', '--dir', root], ctxOf())).not.toBe(0);
+    writeFileSync(join(root, 'atlas.yaml'), 'mine');
+    expect(await run(['init', '--stack', 'vite-hono', '--dir', root], ctxOf())).not.toBe(0);
+    expect(readFileSync(join(root, 'atlas.yaml'), 'utf8')).toBe('mine');
+    expect(existsSync(join(root, 'server'))).toBe(false);
+  });
+});

@@ -82,7 +82,13 @@ export interface InstanceAuthConfigResolved {
   mfa?: MfaSettings;
   nativeApps?: NativeAppsSettings;
   oauthProvider?: OAuthProviderSettings;
-  organizations?: { invitationRedirectUrl?: string | null };
+  organizations?: {
+    invitationRedirectUrl?: string | null;
+    /** Give every new user an organization of their own at their first session (templates: `{{first_name}}`, `{{email_local}}`, …). null = off. */
+    createOnSignUp?: { nameTemplate: string; slugTemplate?: string; template?: string } | null;
+    /** Every session token carries `org_id`: the last active organization, else the first membership. */
+    requireActive?: boolean;
+  };
   session?: SessionSettings;
   sessionBinding?: { requireAttestation?: boolean };
   [key: string]: unknown;

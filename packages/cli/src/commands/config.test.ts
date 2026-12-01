@@ -407,6 +407,23 @@ describe('config import: partial documents and the newer resource types', () => 
     expect(api.writes).toContainEqual({ method: 'PUT', path: '/v1/oauth_providers/microsoft', body: { values: { tenant: 'organizations', client_id: 'mid', client_secret: 'ms' } } });
     expect(api.writes).toContainEqual({ method: 'PUT', path: '/v1/oauth_providers/siwe', body: { settings: { domain: 'app.example' } } });
   });
+
+  it('OP-17: a native Apple provider is created, scoped and enabled in one PUT (no key, team id or Services ID)', async () => {
+    writeFileSync(
+      join(dir, 'oauth_providers.json'),
+      JSON.stringify([{ provider: 'apple', mode: 'native', client_id: 'com.example.shop', settings: { native_client_ids: ['com.example.seller'] }, enabled: true, allow_sign_in: true }]),
+    );
+    const api = new MockApi({ ...seedState(), oauth_providers: [] });
+    expect(await run(['config', 'import', '--dir', dir], ctx(captureIO(), api))).toBe(0);
+    const apple = api.writes.filter((w) => w.path.startsWith('/v1/oauth_providers/apple'));
+    expect(apple).toEqual([
+      {
+        method: 'PUT',
+        path: '/v1/oauth_providers/apple',
+        body: { values: { client_id: 'com.example.shop' }, settings: { native_client_ids: 'com.example.seller' }, mode: 'native', allow_sign_in: true, allow_sign_up: true, enabled: true },
+      },
+    ]);
+  });
 });
 
 describe('config: sign_in_with_atlas', () => {

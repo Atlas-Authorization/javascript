@@ -1,5 +1,19 @@
 # @atlasauth/backend changelog
 
+## 0.74.0
+
+- `secretKeys.presets()` lists the key presets with their exact scopes (GET /v1/key_presets).
+
+- **behaviour:** `apiKeys.verify(secret, { require_metadata })` and `createKeyMirror().verify(secret, { requireMetadata })`: require exact values in the key's metadata. A mismatch answers `{ valid: false, code: 'metadata_mismatch', mismatched_keys }` (an answer, not an error). `ApiKeyVerification` and `MirrorVerification` gain the code.
+- `flags.patchOrganizationEntitlements` / `flags.patchUserEntitlements` (`PATCH /v1/organizations/{id}/entitlements`, `/v1/users/{id}/entitlements`): merge into the assigned entitlements; `assign*Entitlements` stays a replace.
+- A `429` from the Backend API always carries `Retry-After` (seconds), which the client's retry already honours.
+
+## 0.73.0
+
+- Connections: `connections.childAccounts` / `connectChildAccounts` (one consent, many accounts: Facebook Pages, LinkedIn organization pages) and `connections.dpopProof` (a DPoP proof for a Bluesky connection, to call the account's PDS yourself); `ConnectionToken.token_type`.
+- `users.list({ ids, slim })` (batch lookup of up to 100 users by id), `organizations.scheduleDeletion` / `cancelDeletion`, webhook event types `organization.deletion_scheduled` and `organization.deletion_canceled`, and `organizations.createOnSignUp` / `requireActive` in the instance config type.
+- `drizzleKeyMirrorStore` (`@atlasauth/backend/mirror/drizzle`): a `createKeyMirror` store that keeps the keys in your own Drizzle table (Postgres or SQLite).
+
 ## 0.72.2
 
 - Webhook event types: `request.failed` (opt-in; a failed Frontend API or Backend API request, never a body).

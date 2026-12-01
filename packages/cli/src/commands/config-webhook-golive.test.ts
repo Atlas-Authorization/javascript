@@ -162,3 +162,24 @@ describe('mountEndpoints', () => {
     expect(pub.ATLAS_PREVIOUS_ISSUERS).toBeUndefined();
   });
 });
+
+describe('plan: email sender warnings follow the API rule', () => {
+  const plan = async (strategies: string, extra = '') => {
+    const io = captureIO();
+    await run(['plan', write('s.yaml', `instance:\n  auth_config:\n${extra}    strategies:\n${strategies}`)], ctx(io, new Api()));
+    return io.stdout();
+  };
+
+  it('says password stays active (reset and verified sign-up need email) and only the code and link methods stay inactive', async () => {
+    const out = await plan('      password: true\n      emailCode: true\n');
+    expect(out).toContain('strategies emailCode are on but no email provider is set, so they stay inactive');
+    expect(out).toContain('strategy password is on and stays active, but password reset and sign-up (which verifies the address by email) need an email provider');
+    expect(out).not.toContain('password / emailCode');
+  });
+
+  it('names only password reset when email verification is off', async () => {
+    const out = await plan('      password: true\n', '    requireEmailVerification: false\n');
+    expect(out).toContain('but password reset need an email provider');
+    expect(out).not.toContain('stay inactive');
+  });
+});

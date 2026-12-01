@@ -1,5 +1,9 @@
 # @atlasauth/lambda-authorizer
 
+## 0.4.1
+
+- Fix: the package is built as CommonJS, so it no longer declares `"type": "module"`; a named import from Node ESM works.
+
 ## 0.4.0
 
 - **behaviour:** Cookie isolation: with `session.cookieIsolation` on, the server helpers read and write the instance's suffixed cookie names, derived from the publishable key with no configuration.

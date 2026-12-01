@@ -92,6 +92,8 @@ export type WebhookEvent =
   | 'organization.created'
   | 'organization.updated'
   | 'organization.deleted'
+  | 'organization.deletion_scheduled'
+  | 'organization.deletion_canceled'
   | 'organization_membership.created'
   | 'organization_membership.updated'
   | 'organization_membership.deleted'

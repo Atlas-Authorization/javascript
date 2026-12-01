@@ -1,6 +1,6 @@
 {
   "name": "@atlasauth/react",
-  "version": "0.45.1",
+  "version": "0.47.1",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -11,6 +11,14 @@
     "./compat": {
       "types": "./dist/compat.d.ts",
       "default": "./dist/compat.js"
+    },
+    "./i18n": {
+      "types": "./dist/i18n.d.ts",
+      "default": "./dist/i18n.js"
+    },
+    "./dist/*.js": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
     },
     "./package.json": "./package.json"
   },
@@ -25,7 +33,7 @@
     "@atlasauth/authz": "workspace:*"
   },
   "peerDependencies": {
-    "@atlasauth/js": ">=0.58.0 <1.0.0",
+    "@atlasauth/js": ">=0.61.0 <1.0.0",
     "react": ">=18"
   },
   "devDependencies": {

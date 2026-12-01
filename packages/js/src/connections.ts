@@ -26,6 +26,8 @@ export interface AppConnection {
   host_params?: Record<string, string>;
   scopes?: string[];
   expires_at?: number | null;
+  /** When the provider retires the credential Atlas renews with (a refresh token, or a long-lived access token only the owner can renew). `connection.expiring` goes out 14, 3 and 1 days before. */
+  refresh_expires_at?: number | null;
   /** Non-secret provider handles captured with the token (realmId, instance_url, team_id...). */
   metadata?: Record<string, string>;
   /** The provider's own error behind the status (`invalid_grant`, ...), with the HTTP status it answered. */
@@ -213,6 +215,48 @@ export function connectOrganizationConnection(client: FapiClient, organizationId
 /** Disconnect an organization's connection. */
 export function revokeOrganizationConnection(client: FapiClient, organizationId: string, connectionId: string): Promise<AppConnection & ConnectionRevokeResult> {
   return call<AppConnection & ConnectionRevokeResult>(client, `${orgBase(organizationId)}/${encodeURIComponent(connectionId)}/revoke`, { method: 'POST', body: '{}' });
+}
+
+/** One account a connected grant reaches (a Facebook Page, a LinkedIn organization page). */
+export interface ConnectionChildAccount {
+  object: 'child_account';
+  /** The provider's id for the account. */
+  id: string;
+  name: string;
+  picture_url: string | null;
+  /** `own`: the account holds its own token (a Page token). `shared`: it uses the parent connection's token. */
+  token: 'own' | 'shared';
+  /** Non-secret facts, such as `instagram_business_account_id` for a Page with a linked Instagram account. */
+  metadata: Record<string, string>;
+  /** The connection already made for this account, or null. */
+  connection_id: string | null;
+}
+
+export interface ConnectionChildAccountList {
+  object: 'list';
+  parent_connection_id: string;
+  /** What the provider calls one account (`Page`, `organization page`). */
+  account_label: string;
+  data: ConnectionChildAccount[];
+}
+
+/** The accounts the grant of a connected organization connection reaches, for the owner to pick from (needs the org profile-manage permission). */
+export function listOrganizationChildAccounts(client: FapiClient, organizationId: string, connectionId: string): Promise<ConnectionChildAccountList> {
+  return call<ConnectionChildAccountList>(client, `${orgBase(organizationId)}/${encodeURIComponent(connectionId)}/child_accounts`, { method: 'GET' });
+}
+
+/** Make one connection per picked account id. An account that already has a connection is updated in place. */
+export async function connectOrganizationChildAccounts(
+  client: FapiClient,
+  organizationId: string,
+  connectionId: string,
+  accountIds: string[],
+): Promise<Array<AppConnection & { created: boolean }>> {
+  const out = await call<{ data: Array<AppConnection & { created: boolean }> }>(client, `${orgBase(organizationId)}/${encodeURIComponent(connectionId)}/child_accounts/connect`, {
+    method: 'POST',
+    body: JSON.stringify({ accounts: accountIds.map((id) => ({ id })) }),
+  });
+  return out.data ?? [];
 }
 
 const clientsBase = (organizationId: string) => `/v1/client/organizations/${encodeURIComponent(organizationId)}/connection_oauth_clients`;

@@ -105,6 +105,93 @@ export function scaffoldNext(ctx: RunContext, args: ParsedArgs): string[] {
     [join(app, '.well-known', 'atlas-verify', '[token]', 'route.ts')]: VERIFY_ROUTE,
     '.env.example': ENV_EXAMPLE,
   };
+  return writeScaffold(ctx, args, root, files, `Next: run 'atlas setup-guide' for the calls that claim ${base} and take it live.`);
+}
+
+/** The stacks `atlas init --stack <name>` scaffolds. */
+export const INIT_STACKS = ['vite-hono'] as const;
+
+const VITE_HONO_SERVER = `import { Hono } from 'hono';
+import { atlasMiddleware, getAuth, getPrincipal, requireKind, requireScope } from '@atlasauth/hono';
+
+const issuer = process.env.ATLAS_ISSUER!;
+
+export const app = new Hono();
+
+// One middleware for both credentials: a browser session token (Authorization: Bearer <jwt>)
+// and an end-user API key (Authorization: Bearer ak_...). The API key check is cached for 60 s and
+// dropped within seconds of a revoke through the revoked feed.
+app.use(
+  '*',
+  atlasMiddleware({
+    issuer,
+    jwksUrl: \`\${issuer.replace(/\\/+$/, '')}/.well-known/jwks.json\`,
+    // Former issuers (after a sign-in host change) are read from the instance's discovery document, each with its own end date.
+    previousIssuers: 'discovery',
+    secretKey: process.env.ATLAS_SECRET_KEY,
+    apiKeys: { cacheTtl: 60, revocationFeed: true },
+  }),
+);
+
+app.get('/api/me', (c) => {
+  const { userId, orgId } = getAuth(c);
+  return userId ? c.json({ userId, orgId }) : c.json({ error: 'unauthorized' }, 401);
+});
+
+// Works for a signed-in browser and for an API key that carries the scope.
+app.post('/api/posts', requireScope('posts:write'), (c) => c.json({ ok: true, by: getPrincipal(c)?.kind }));
+
+// API-only: browser sessions are refused.
+app.get('/api/export', requireKind('api_key'), (c) => c.json({ orgId: getPrincipal(c)?.orgId }));
+`;
+
+const VITE_HONO_PROVIDER = `import { AtlasProvider } from '@atlasauth/react';
+import type { ReactNode } from 'react';
+
+// Both values are public and are inlined by Vite at build time. Print them with: atlas env --format vite
+export function Atlas({ children }: { children: ReactNode }) {
+  return (
+    <AtlasProvider
+      publishableKey={import.meta.env.VITE_ATLAS_PUBLISHABLE_KEY}
+      frontendApi={import.meta.env.VITE_ATLAS_FRONTEND_API}
+    >
+      {children}
+    </AtlasProvider>
+  );
+}
+`;
+
+const VITE_HONO_ENV = `# Browser bundle: Vite inlines VITE_ variables. Both are public. Fill them with: atlas env --format vite
+VITE_ATLAS_PUBLISHABLE_KEY=
+VITE_ATLAS_FRONTEND_API=
+
+# Server (Hono): runtime only, never VITE_-prefixed. Check with: atlas doctor --scan-dir .
+ATLAS_SECRET_KEY=
+ATLAS_WEBHOOK_SECRET=
+ATLAS_ISSUER=
+APP_ORIGIN=
+`;
+
+/** `atlas init --stack vite-hono`: a Vite + React SPA with a Hono API. Offline: nothing here needs a key. */
+export function scaffoldStack(ctx: RunContext, args: ParsedArgs, stack: string): string[] {
+  if (!(INIT_STACKS as readonly string[]).includes(stack)) throw new CliError(`Unknown stack '${stack}'. Available: ${INIT_STACKS.join(', ')}.`);
+  const root = resolve(str(args.values, 'dir') ?? '.');
+  const files: Record<string, string> = {
+    'atlas.yaml': YAML,
+    [join('server', 'atlas.ts')]: VITE_HONO_SERVER,
+    [join('src', 'atlas-provider.tsx')]: VITE_HONO_PROVIDER,
+    '.env.example': VITE_HONO_ENV,
+  };
+  return writeScaffold(
+    ctx,
+    args,
+    root,
+    files,
+    "Next: install @atlasauth/hono and @atlasauth/react, wrap your app in <Atlas>, then run 'atlas init --product <name> --instance-env development' and 'atlas env --format vite'.",
+  );
+}
+
+function writeScaffold(ctx: RunContext, args: ParsedArgs, root: string, files: Record<string, string>, nextLine: string): string[] {
   const force = args.values.force === true;
   const dryRun = args.values['dry-run'] === true;
   // Decide every file first, write after: a refusal leaves nothing half-written.
@@ -140,7 +227,7 @@ export function scaffoldNext(ctx: RunContext, args: ParsedArgs): string[] {
     ctx.io.out(`${verb} ${file}`);
   }
   if (dryRun) ctx.io.out('Dry run: nothing was written.');
-  ctx.io.out(`Next: run 'atlas setup-guide' for the calls that claim ${base} and take it live.`);
+  ctx.io.out(nextLine);
   return plan.map((p) => p.file);
 }
 

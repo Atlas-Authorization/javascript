@@ -1078,6 +1078,18 @@ describe('atlas init: dry run, case-insensitive lookup, social providers, forced
     expect(io.stdout()).toContain('google (social)');
   });
 
+  it('--email development without --email-provider fails the same way in a dry run, before anything is created', async () => {
+    const DEV = ['init', '--product', 'acme', '--instance-env', 'development', '--email', 'development', '--yes'];
+    for (const extra of [['--dry-run'], []]) {
+      const io = captureIO();
+      expect(await run([...DEV, ...extra], ctxWith(io))).toBe(1);
+      expect(io.stderr()).toContain('--email-provider');
+      expect(io.stderr()).toContain('Nothing was changed.');
+      expect(state.writes).toEqual([]);
+      expect(existsSync(join(home, 'acme'))).toBe(false);
+    }
+  });
+
   it('writes social providers to strategies.oauthProviders, never an oauthGoogle key', async () => {
     expect(await run([...BASE, '--strategies', 'oauth_google,oauthGoogle,password'], ctxWith(captureIO()))).toBe(0);
     const patch = state.writes.find((w) => w.method === 'PATCH' && w.path === '/v1/instance')?.body as { auth_config: { strategies: Record<string, unknown> } };

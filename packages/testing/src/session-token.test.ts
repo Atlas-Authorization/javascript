@@ -13,6 +13,21 @@ describe('getSessionToken', () => {
     expect(JSON.parse(init.body as string)).toEqual({ user_id: 'user_1' });
   });
 
+  it('scopes the token to an organization in the same call', async () => {
+    const fetchImpl = vi.fn(async () => reply({ id: 'sess_1', jwt: 'jwt.a.b', refresh_token: 'rt_1', last_active_organization_id: 'org_1' })) as unknown as typeof fetch;
+    const out = await getSessionToken({ secretKey: 'sk_test_1', userId: 'user_1', organizationId: 'org_1', apiUrl: 'https://api.test', fetchImpl });
+    expect(out).toEqual({ jwt: 'jwt.a.b', sessionId: 'sess_1', refreshToken: 'rt_1', organizationId: 'org_1' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(JSON.parse((fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1].body)).toEqual({ user_id: 'user_1', organization_id: 'org_1' });
+  });
+
+  it('can create the organization in the same call, but not both options', async () => {
+    const fetchImpl = vi.fn(async () => reply({ id: 's', jwt: 'j.j.j', last_active_organization_id: 'org_9' })) as unknown as typeof fetch;
+    await getSessionToken({ secretKey: 'sk_test_1', userId: 'u', createOrganization: { name: 'Acme' }, fetchImpl });
+    expect(JSON.parse((fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1].body).create_organization).toEqual({ name: 'Acme' });
+    await expect(getSessionToken({ secretKey: 'sk_test_1', userId: 'u', organizationId: 'o', createOrganization: { name: 'A' }, fetchImpl })).rejects.toBeInstanceOf(AtlasSignInError);
+  });
+
   it('resolves an email to exactly one user first', async () => {
     const fetchImpl = vi.fn(async (url: string) => (url.includes('/v1/users') ? reply({ data: [{ id: 'user_7' }] }) : reply({ id: 's', jwt: 'j.j.j' }))) as unknown as typeof fetch;
     const out = await getSessionToken({ secretKey: 'sk_test_1', email: 'a@example.com', apiUrl: 'https://api.test', fetchImpl });

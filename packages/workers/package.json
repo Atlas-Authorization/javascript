@@ -1,9 +1,8 @@
 {
   "name": "@atlasauth/workers",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Atlas for Cloudflare Workers, Deno, Bun and any Web-standard Request/Response runtime: verify the session, require auth, rate limit, spend grant usage and receive webhooks, without a framework.",
   "license": "MIT",
-  "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

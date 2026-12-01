@@ -115,6 +115,7 @@ Commands:
   pages list|push|preview|promote|pull|discard
                              Code-defined hosted-page templates: draft, signed preview link, promote
   init                       Create or complete an app's setup (idempotent); secrets to 0600 files
+  upgrade --from <version> --package <name>   What changed in an installed @atlasauth package since your version (breaking first)
   setup-guide                The setup calls in order, with the read-back for each (--json for agents)
   preflight | health         Check an instance's setup; non-zero exit on errors (for CI)
   doctor                     Integration health: webhooks, logout, referrals, email, consent; 'doctor rs <url>' probes your API (exit 1 on a failure)
@@ -889,6 +890,15 @@ Prints the active issuer, the planned one (a path mount or custom domain whose
 claim is not verified yet; register it up front), the previous issuers still
 accepted, and the JWKS URL.`,
 
+  upgrade: `atlas upgrade — what changed since the version you were on
+
+Usage: atlas upgrade --from <version> --package @atlasauth/backend [--dir <project>] [--json]
+       atlas upgrade --from @atlasauth/backend@0.47.0,@atlasauth/react@0.30.0
+
+Reads the CHANGELOG.md inside each installed @atlasauth package (no network), and lists the
+entries after --from up to the installed version, breaking changes first. Version numbers differ
+per package, so name the package. To move the dependency versions, run: npx @atlasauth/upgrade`,
+
   init: `atlas init — create or complete an app's setup, idempotently
 
 Usage:
@@ -904,6 +914,7 @@ Usage:
              [--key-preset app-runtime|all[,operator][,end-user-pools][,oauth-apps]] [--allow-no-email]
              [--yes] [--force] [--rotate-secret] [--json] [--dry-run]
   atlas init --next [--mount /atlas] [--dir <app-root>] [--force] [--dry-run]
+  atlas init --stack vite-hono [--dir <app-root>] [--force] [--dry-run]    (Hono middleware for sessions and API keys, the React provider, VITE_ variables)
   atlas init nextjs-local-users [--dir <app>]    (a starter that keeps your own user table in step; runs create-atlas-app)
 
 Needs a platform key (ATLAS_PLATFORM_KEY, or a psk_ profile from atlas login).
@@ -1049,11 +1060,11 @@ nothing changes. Exits 0 when every step passes, 1 on the first failure.`,
 
   env: `atlas env — print deploy variables without secrets
 
-Usage: atlas env [--product <name> [--instance-env <env>]] [--format dotenv|coolify|vercel|k8s] [--json]
+Usage: atlas env [--product <name> [--instance-env <env>]] [--format dotenv|coolify|vercel|k8s|vite] [--json]
 
 Public values (publishable key, Frontend API, issuer, discovery and JWKS URLs,
 OAuth client id) are printed as-is. Secrets are printed as references to their
-0600 files: *_FILE=<path> (dotenv), KEY=@<path> (coolify), or a vercel env add
+0600 files: *_FILE=<path> (dotenv), KEY=@<path> (coolify), VITE_ATLAS_* for the browser bundle plus the server variables (vite), or a vercel env add
 command that pipes the value from the file (vercel). k8s prints a ConfigMap plus
 kubectl create secret commands that read each file. Without --product it reads
 the public values from the instance your key belongs to (no secret references).

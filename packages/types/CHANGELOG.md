@@ -1,5 +1,9 @@
 # @atlasauth/types changelog
 
+## 0.23.0
+
+- type-widening: `WebhookEvent` adds `organization.deletion_scheduled` and `organization.deletion_canceled` (scheduled organization deletion). Code that switches exhaustively over the union needs a case for each.
+
 ## 0.22.0
 
 - `restricted` session claim and `user.restricted` / `user.unrestricted` webhook types.
