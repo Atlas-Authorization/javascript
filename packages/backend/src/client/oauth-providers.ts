@@ -63,7 +63,9 @@ export interface OAuthProvider {
   /** Your own already-registered callback (migration), or null. */
   custom_redirect_uri?: string | null;
   /** Sign-in with only the client_id on every platform, for a provider whose authorize page returns an id_token; null otherwise. */
-  hosted_id_token?: { available: boolean; redirect_uri: string } | null;
+  hosted_id_token?: { available: boolean; bridge?: boolean; redirect_uri: string } | null;
+  /** The redirect URIs to register at the provider for the flows it uses now (`required` is empty when none is needed), the sets per mode, and a plain note. */
+  redirect_uris?: { required: string[]; redirect: string[]; native: string[]; note: string | null };
   /** The instance's icon override for this provider's button, or null. */
   icon_url?: string | null;
   /** Wallet providers only (siwe, siws, siwb, siwf): the stored verifier settings. */

@@ -18,7 +18,8 @@ const body = (config: unknown, omit: readonly string[] = []): Record<string, Jso
   return out;
 };
 
-const norm = (fp: unknown): string => String(fp).replace(/:/g, '').toUpperCase();
+const PACKAGE_NAME = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
+const norm = (fp: unknown): string => String(fp).replace(/[:\s]/g, '').toUpperCase();
 
 /**
  * `native_apps`: the mobile apps (iOS bundle, Android package) that may sign users in, with the callback URLs
@@ -60,7 +61,15 @@ const nativeApps: CollectionSpec = {
     const out: string[] = [];
     if (o.platform !== 'ios' && o.platform !== 'android') out.push("native_apps: platform must be 'ios' or 'android'.");
     if (o.platform === 'ios' && (!o.bundle_id || !o.team_id)) out.push('native_apps: an ios app needs bundle_id and team_id.');
-    if (o.platform === 'android' && (!o.package_name || !Array.isArray(o.sha256_cert_fingerprints) || !o.sha256_cert_fingerprints.length)) out.push('native_apps: an android app needs package_name and sha256_cert_fingerprints.');
+    if (o.platform === 'android') {
+      if (!o.package_name || !Array.isArray(o.sha256_cert_fingerprints) || !o.sha256_cert_fingerprints.length) out.push('native_apps: an android app needs package_name and sha256_cert_fingerprints.');
+      if (o.package_name && !PACKAGE_NAME.test(String(o.package_name))) out.push(`native_apps: package_name ${String(o.package_name)} must look like com.example.app (two or more dot-separated segments, each starting with a letter).`);
+      for (const f of Array.isArray(o.sha256_cert_fingerprints) ? o.sha256_cert_fingerprints : []) {
+        if (!/^[0-9A-Fa-f]{64}$/.test(String(f).replace(/[:\s]/g, ''))) out.push(`native_apps: ${String(f)} is not a SHA-256 fingerprint (64 hex characters, colons allowed: AB:CD:...).`);
+      }
+      if (o.bundle_id || o.team_id) out.push('native_apps: bundle_id and team_id belong to ios apps.');
+    }
+    if (o.platform === 'ios' && (o.package_name || o.sha256_cert_fingerprints)) out.push('native_apps: package_name and sha256_cert_fingerprints belong to android apps.');
     if (!Array.isArray(o.callback_urls) || o.callback_urls.length < 1 || o.callback_urls.length > 10) out.push('native_apps: callback_urls needs 1 to 10 entries.');
     return out;
   },

@@ -2,6 +2,7 @@
 
 ## 0.74.0
 
+- **type_widening:** `OAuthProvider` gains `redirect_uris` (`required`, `redirect`, `native`, `note`: the exact redirect URIs to register at the provider) and `hosted_id_token.bridge`.
 - `secretKeys.presets()` lists the key presets with their exact scopes (GET /v1/key_presets).
 
 - **behaviour:** `apiKeys.verify(secret, { require_metadata })` and `createKeyMirror().verify(secret, { requireMetadata })`: require exact values in the key's metadata. A mismatch answers `{ valid: false, code: 'metadata_mismatch', mismatched_keys }` (an answer, not an error). `ApiKeyVerification` and `MirrorVerification` gain the code.

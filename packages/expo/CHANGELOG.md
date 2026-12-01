@@ -1,5 +1,10 @@
 # @atlasauth/expo changelog
 
+## 0.18.0
+
+- New `useAtlas()`: everything `@atlasauth/react`'s `useAtlas()` returns, plus `availableProviders()` (the buttons the instance offers, from its public settings), `signInWithGoogle()`, `signInWithApple()`, `signInWithPasskey()`, `signInWithEmail()`, `submitEmailCode()`, `submitSecondFactor()` and `sendSecondFactorCode()`. Every sign-in resolves with the same `{ status, factors?, step?, errors }`, and a browser or Apple sign-in that owes a second factor continues with `submitSecondFactor()`.
+- Google and Apple without a native sheet sign in through the system browser; providers set up with a client id only go through Atlas's hosted page, so the app never handles a redirect URI. Apple uses `expo-apple-authentication` when it is installed (an optional peer).
+
 ## 0.17.0
 
 - Re-exports `refreshNativeSessionResult`, `NativeRefreshResult` and the `onRefreshFailure` option (needs `@atlasauth/js` 0.59.0).

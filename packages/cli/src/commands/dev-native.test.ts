@@ -51,7 +51,8 @@ describe('atlas dev native', () => {
       '/v1/native_apps': { data: [] },
       '/v1/oauth_providers?configured=true': {
         data: [
-          { provider: 'google', enabled: true, has_secret: false, hosted_id_token: { available: true, redirect_uri: 'https://fapi.example.test/v1/oauth/id_token_return/google' } },
+          { provider: 'microsoft', enabled: true, has_secret: false, hosted_id_token: { available: true, bridge: false, redirect_uri: 'https://fapi.example.test/v1/oauth/id_token_return/microsoft' } },
+          { provider: 'google', enabled: true, has_secret: false, hosted_id_token: { available: true, bridge: true, redirect_uri: 'https://fapi.example.test/v1/oauth/id_token_return/google' } },
           { provider: 'discord', enabled: true, has_secret: true, redirect_uri: 'https://fapi.example.test/v1/oauth/callback/discord', hosted_id_token: null },
           { provider: 'facebook', enabled: true, has_secret: false, hosted_id_token: null },
           { provider: 'github', enabled: false, has_secret: true },
@@ -60,8 +61,10 @@ describe('atlas dev native', () => {
     });
     await devNative(ctx, args());
     const text = out.join('\n');
-    expect(text).toContain('google  browser sign-in with the client ID only');
-    expect(text).toContain('https://fapi.example.test/v1/oauth/id_token_return/google');
+    expect(text).toContain('microsoft  browser sign-in with the client ID only');
+    expect(text).toContain('https://fapi.example.test/v1/oauth/id_token_return/microsoft');
+    expect(text).toContain('google  browser sign-in with the client ID only (no secret, no redirect URI');
+    expect(text).not.toContain('https://fapi.example.test/v1/oauth/id_token_return/google');
     expect(text).toContain('https://fapi.example.test/v1/oauth/callback/discord');
     expect(text).toContain('facebook  in-page or native SDK sign-in only');
     expect(text).not.toContain('github');

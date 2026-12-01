@@ -2,6 +2,8 @@
 
 ## 0.60.0
 
+- `atlas plan` / `apply`: `native_apps` Android entries are checked before anything is written (package name like `com.example.app`, every SHA-256 fingerprint 64 hex characters, no iOS fields), and fingerprints written in any case or without colons read back clean.
+- `atlas plan` / `apply`: warns, per OAuth provider the file creates or changes, about the exact redirect URIs to register at the provider; a client-ID-only Google needs none (Atlas hosts the in-page sign-in), and `atlas dev native` no longer lists one for it.
 - `atlas plan` / `atlas apply`: a new OAuth provider whose file sets `enabled` or `allow_sign_in` / `allow_sign_up` is created, scoped and enabled in one request. Validation no longer refused the whole apply with "That provider is not configured for this instance." (seen with a native Apple provider). A check the server cannot run before the provider exists is now reported as not checked instead of refused.
 - `atlas init --stack vite-hono` writes the Hono middleware (sessions and API keys), the React provider and `VITE_` variable names; `atlas env --format vite` prints the `VITE_ATLAS_*` browser values and the server values apart.
 - `atlas upgrade --from <version> --package <name>` lists the changes in an installed @atlasauth package since your version, breaking first, from the package's own CHANGELOG.

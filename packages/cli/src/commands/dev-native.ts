@@ -22,7 +22,7 @@ interface Provider {
   enabled?: boolean;
   has_secret?: boolean;
   redirect_uri?: string;
-  hosted_id_token?: { available: boolean; redirect_uri: string } | null;
+  hosted_id_token?: { available: boolean; bridge?: boolean; redirect_uri: string } | null;
 }
 interface Finding {
   severity: string;
@@ -59,7 +59,9 @@ export async function devNative(ctx: RunContext, args: ParsedArgs): Promise<numb
     p.has_secret
       ? { provider: p.provider, how: 'browser sign-in with the client secret', register: p.redirect_uri ?? null }
       : p.hosted_id_token?.available
-        ? { provider: p.provider, how: 'browser sign-in with the client ID only (no secret needed)', register: p.hosted_id_token.redirect_uri }
+        ? p.hosted_id_token.bridge
+          ? { provider: p.provider, how: 'browser sign-in with the client ID only (no secret, no redirect URI: Atlas runs it in-page on your own origin)', register: null }
+          : { provider: p.provider, how: 'browser sign-in with the client ID only (no secret needed)', register: p.hosted_id_token.redirect_uri }
         : { provider: p.provider, how: 'in-page or native SDK sign-in only: add a client secret for app browser sign-in', register: null },
   );
   const fapi = inst.frontend_api_host ? `https://${inst.frontend_api_host}` : null;

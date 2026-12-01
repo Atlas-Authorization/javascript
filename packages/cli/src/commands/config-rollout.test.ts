@@ -8,7 +8,7 @@ import type { ConfigHttp, ConfigRequestInit } from '../config-http';
 import type { ManagementClient, RunContext } from '../context';
 import { captureIO } from '../io';
 import { run } from '../run';
-import { connectionClientExtraErrors, planConfigImport } from './config';
+import { connectionClientExtraErrors, planConfigImport, providerRedirectUriWarnings } from './config';
 import { applyRequires, resolveCodeFiles, runPreflight, sortSets, switchableHttp, validateAgainstLimits, type ConfigLimits } from './config-rollout';
 
 type Call = { method: string; path: string; body?: unknown };
@@ -494,5 +494,35 @@ describe('OP-17: a 404 after a write the server could not validate, in the same 
     const change = { type: 'oauth_providers', key: 'apple', action: 'update' as const, apply: async () => void (await gate.http.post('/x', {})) };
     const report = await runPreflight([change as never], gate, new Map(), () => false);
     expect(report.errors.map((e) => e.key)).toEqual(['apple']);
+  });
+});
+
+describe('redirect URIs to register, at plan time', () => {
+  const catalog = [
+    { provider: 'google', native: true, mode: 'native', redirect_uris: { redirect: ['https://f.example.test/v1/oauth/callback/google'], native: [] } },
+    { provider: 'microsoft', native: true, mode: 'native', redirect_uris: { redirect: ['https://f.example.test/v1/oauth/callback/microsoft'], native: ['https://f.example.test/v1/oauth/id_token_return/microsoft'] } },
+    { provider: 'github', native: false, mode: 'redirect', redirect_uris: { redirect: ['https://f.example.test/v1/oauth/callback/github'], native: [] } },
+  ];
+  const http = { get: async () => ({ data: catalog }) } as unknown as ConfigHttp;
+  const sec = (doc: unknown) => [{ type: 'oauth_providers', doc: doc as never }];
+
+  it('says nothing for native-mode google (no redirect URI is needed) and names the callback when a secret is set', async () => {
+    expect(await providerRedirectUriWarnings(http, sec([{ provider: 'google', client_id: 'c' }]))).toEqual([]);
+    const w = await providerRedirectUriWarnings(http, sec([{ provider: 'google', client_id: 'c', client_secret: 's' }]));
+    expect(w).toHaveLength(1);
+    expect(w[0]).toContain('https://f.example.test/v1/oauth/callback/google');
+  });
+
+  it('names the id_token return URL for a client-id-only microsoft and the callback for a redirect provider', async () => {
+    expect((await providerRedirectUriWarnings(http, sec([{ provider: 'microsoft', client_id: 'c' }])))[0]).toContain('/v1/oauth/id_token_return/microsoft');
+    expect((await providerRedirectUriWarnings(http, sec([{ provider: 'github', client_id: 'c', client_secret: 's' }])))[0]).toContain('/v1/oauth/callback/github');
+    expect((await providerRedirectUriWarnings(http, sec([{ provider: 'google', client_id: 'c', mode: 'redirect' }])))[0]).toContain('/v1/oauth/callback/google');
+  });
+
+  it('only the providers the plan touches, and nothing when the catalog is unavailable', async () => {
+    const doc = [{ provider: 'github', client_id: 'c', client_secret: 's' }, { provider: 'microsoft', client_id: 'c' }];
+    expect(await providerRedirectUriWarnings(http, sec(doc), new Set(['github']))).toHaveLength(1);
+    const down = { get: async () => { throw new Error('boom'); } } as unknown as ConfigHttp;
+    expect(await providerRedirectUriWarnings(down, sec(doc))).toEqual([]);
   });
 });

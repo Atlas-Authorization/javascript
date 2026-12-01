@@ -63,6 +63,9 @@ export * from './screens-hook';
 
 // Browser sign-in with a provider (PKCE, Expo Go aware): `useSignIn().signInWithOAuth('discord')`.
 export * from './sign-in-hook';
+// One hook for native sign-in: `useAtlas()` (providers list, Google, Apple, passkey, email, second factor).
+export * from './atlas-native';
+export * from './atlas-hook';
 export { createExpoOAuth, isExpoGo, type ExpoOAuthModules, type ExpoSignInOptions } from './expo-oauth';
 
 // Default React Native screens (sign-in, sign-up, second factor, account security) built on those view-models,

@@ -2383,6 +2383,9 @@ export async function planConfigImport(
       // Advice only: never fail a plan over it.
     }
   }
+  // Providers this plan creates or changes: say which redirect URIs must be registered with each.
+  const touched = new Set(changes.filter((c) => c.type === 'oauth_providers' && c.action !== 'delete').map((c) => c.key));
+  if (touched.size) warnings.push(...(await providerRedirectUriWarnings(http, sections, touched)));
   // The instance, once this file is applied, must still let someone sign up.
   const section = (type: string) => sections.find((x) => x.type === type)?.doc;
   const errors: string[] = [];
@@ -2668,6 +2671,36 @@ async function planConfig(ctx: RunContext, values: Values, source: ConfigSource)
 interface PlanValidation {
   limitErrors: string[];
   report: PreflightReport | null;
+}
+
+/**
+ * The redirect URIs an operator must register at each social provider this plan touches, so a missing one is named
+ * here instead of by the provider's redirect_uri_mismatch at sign-in. A provider in native mode with no client secret
+ * needs none for in-page sign-in (and none at all for Google, which Atlas bridges on its own origin); a provider with a
+ * client secret, or in redirect mode, needs Atlas's callback. Advice only: an older server or a failed read gives none.
+ */
+export async function providerRedirectUriWarnings(http: ConfigHttp, sections: Array<{ type: string; doc: Json }>, only?: Set<string>): Promise<string[]> {
+  const entries = sections.filter((s) => s.type === 'oauth_providers').flatMap((s) => asArray(s.doc));
+  if (!entries.length) return [];
+  let catalog: Array<{ provider: string; mode?: string; native?: boolean; redirect_uris?: { redirect: string[]; native: string[] } }>;
+  try {
+    catalog = (await http.get<{ data?: typeof catalog }>('/v1/oauth_providers'))?.data ?? [];
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  for (const e of entries) {
+    const o = obj(e);
+    const key = String(o.provider ?? '');
+    if (only && !only.has(key)) continue;
+    const row = catalog.find((p) => p.provider === key);
+    if (!row?.redirect_uris) continue;
+    const hasSecret = typeof o.client_secret === 'string' && o.client_secret !== '';
+    const nativeMode = row.native === true && !hasSecret && (o.mode ?? row.mode) !== 'redirect';
+    const uris = nativeMode ? row.redirect_uris.native : row.redirect_uris.redirect;
+    if (uris.length) out.push(`oauth_providers ${key}: register ${uris.length > 1 ? 'these redirect URIs' : 'this redirect URI'} at the provider; without it the sign-ins that go through the provider's page fail with redirect_uri_mismatch: ${uris.join(', ')}`);
+  }
+  return out;
 }
 
 /**
