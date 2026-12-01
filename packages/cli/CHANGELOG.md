@@ -1,5 +1,9 @@
 # @atlasauth/cli changelog
 
+## 0.59.2
+
+- `atlas config plan`/`apply`: custom OAuth providers compare `data_only`, `revocation_endpoint` and every other saved non-secret field with what Atlas returns, so an applied provider no longer shows the same diff again.
+
 ## 0.59.1
 
 - `atlas golive` with `verifier: api` also passes the `issuer_changed_recently` and `env_values_stale` preflight findings instead of warning (no issuer is pinned when tokens are checked with POST /v1/tokens/verify).

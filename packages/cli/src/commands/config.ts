@@ -515,7 +515,7 @@ function registry(): ResourceSpec[] {
         return rows.map((r) => ({
           key: String(r.provider_key ?? ''),
           id: String(r.id ?? ''),
-          config: { ...obj(pick(r, CUSTOM_PROVIDER_KEYS)), ...(r.has_secret === true ? { client_secret: SECRET_SET } : {}) },
+          config: { ...obj(pick(r, [...CUSTOM_PROVIDER_KEYS, ...CUSTOM_PROVIDER_WRITE_KEYS.filter((k) => k !== 'client_secret')])), ...(r.has_secret === true ? { client_secret: SECRET_SET } : {}) },
         }));
       },
       async create(http, config) {

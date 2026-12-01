@@ -386,6 +386,14 @@ describe('config import: partial documents and the newer resource types', () => 
     expect((custom?.body as { client_secret: string }).client_secret).toBe('kc');
   });
 
+  it('compares data_only and revocation_endpoint against what Atlas returns (no endless drift)', async () => {
+    const provider = { provider_key: 'linky', display_name: 'Linky', protocol: 'oauth2', authorization_endpoint: 'https://l.example/authorize', token_endpoint: 'https://l.example/token', revocation_endpoint: 'https://l.example/revoke', data_only: true };
+    writeFileSync(join(dir, 'custom_oauth_providers.json'), JSON.stringify([provider]));
+    const api = new MockApi({ ...seedState(), custom_oauth_providers: [{ id: 'cop_1', ...provider, has_secret: false }] });
+    expect(await run(['config', 'import', '--dir', dir], ctx(captureIO(), api))).toBe(0);
+    expect(api.writes.filter((w) => w.path.startsWith('/v1/custom_oauth_providers'))).toEqual([]);
+  });
+
   it('sends provider settings (values) and wallet settings alongside the credentials', async () => {
     writeFileSync(
       join(dir, 'oauth_providers.json'),
