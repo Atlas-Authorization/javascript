@@ -1,5 +1,9 @@
 # @atlasauth/react changelog
 
+## 0.45.1
+
+- State-changing calls made by `AtlasProvider` send the `x-atlas-csrf` token from the `__atlas_csrf` cookie, as `@atlasauth/js` does, so a path mount needs no proxy that injects it.
+
 ## 0.45.0
 
 - `<SignIn>` / `<SignUp>`: `onExchangeError` and `signOutOnRefuse` (default true): a refused `exchange` shows the server's message and signs the Atlas session out.

@@ -70,6 +70,7 @@ import {
   lastGoodEnvironment,
   type ReferralConsent,
   withDevBrowser,
+  csrfHeadersFor,
 } from '@atlasauth/js';
 import { useStableReferralConsent } from './referral';
 import { ATLAS_REACT_SDK } from './version';
@@ -552,6 +553,8 @@ function AtlasProviderLive(props: AtlasProviderProps & { publishableKey: string 
           'x-publishable-key': publishableKey,
           // Names this SDK so the Frontend API can flag a version with a known bug.
           [SDK_HEADER]: sdkHeaderValue(ATLAS_REACT_SDK),
+          // The sid-bound token from `__atlas_csrf` (when the instance set it) on state-changing calls, as `FapiClient` does.
+          ...csrfHeadersFor(init?.method, publishableKey),
           ...(init?.body ? { 'content-type': 'application/json' } : {}),
           ...init?.headers,
         },
