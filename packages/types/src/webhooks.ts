@@ -282,6 +282,7 @@ export type WebhookEvent =
   | 'email.complained'
   | 'message.bounced'
   | 'message.complained'
+  | 'request.failed'
   | 'sms.failed'
   | 'connection.connected'
   | 'connection.updated'

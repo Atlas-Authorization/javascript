@@ -1,5 +1,9 @@
 # @atlasauth/backend changelog
 
+## 0.72.2
+
+- Webhook event types: `request.failed` (opt-in; a failed Frontend API or Backend API request, never a body).
+
 ## 0.72.1
 
 - `oauth_tokens.revoked` event type: `reason` can be `scopes_narrowed` (the grant lost a scope the family held).

@@ -1862,6 +1862,23 @@ export type WebhookDataReferralReward = {
   [key: string]: unknown;
 };
 
+/** A request failed (5xx or a refusal). Opt-in; never carries a body. */
+export type WebhookDataRequestFailed = {
+  object: "request_failure";
+  /** The route template, for example `/v1/users/:id`. Never the values in it. */
+  route: string;
+  method: string;
+  status: number;
+  code: string;
+  session_id?: string | null;
+  user_id?: string | null;
+  client_ip?: string | null;
+  trace_id: string;
+  /** At (epoch ms). */
+  at: number;
+  [key: string]: unknown;
+};
+
 /** An action a user owes at their next sign-in was requested, completed or withdrawn. */
 export type WebhookDataRequiredAction = {
   object: "required_action";
@@ -2929,6 +2946,7 @@ export type AtlasWebhookEvent =
   | AtlasWebhookEnvelope<"recovery_codes.regenerated", WebhookDataRecoveryCodes>
   | AtlasWebhookEnvelope<"referral_reward.granted", WebhookDataReferralReward>
   | AtlasWebhookEnvelope<"referral_reward.voided", WebhookDataReferralReward>
+  | AtlasWebhookEnvelope<"request.failed", WebhookDataRequestFailed>
   | AtlasWebhookEnvelope<"resource_role_assignment.created", WebhookDataResourceRoleAssignment>
   | AtlasWebhookEnvelope<"resource_role_assignment.deleted", WebhookDataResourceRoleAssignment>
   | AtlasWebhookEnvelope<"risk.elevated", WebhookDataSessionRisk>
@@ -3266,6 +3284,7 @@ export const ATLAS_WEBHOOK_EVENT_TYPES = [
   "recovery_codes.regenerated",
   "referral_reward.granted",
   "referral_reward.voided",
+  "request.failed",
   "resource_role_assignment.created",
   "resource_role_assignment.deleted",
   "risk.elevated",
