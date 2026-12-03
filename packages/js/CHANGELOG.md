@@ -1,5 +1,9 @@
 # @atlasauth/js changelog
 
+## 0.62.0
+
+- Fix: an Atlas provider (React, Angular, Lit, the embed widget) removes `__atlas_status` and `__atlas_attempt` from the address bar when the page loads, so an app that read `__atlas_status=connected` itself after a Connections or connect-provider redirect saw nothing. `getRedirectOutcome()` returns `{ status, attemptId, connectionId }` for the redirect the page landed on, whether or not a provider already cleaned the URL.
+
 ## 0.61.0
 
 - `listOrganizationChildAccounts()` and `connectOrganizationChildAccounts()`: after an organization connects a Facebook or LinkedIn account, list the Pages or organization pages the consent reaches and make one connection per picked account.

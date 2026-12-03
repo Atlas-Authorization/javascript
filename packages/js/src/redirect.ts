@@ -357,6 +357,38 @@ export function readRedirectResult(search: string): RedirectResult | null {
  */
 export function stripRedirectParams(href: string): string {
   const url = new URL(href);
+  const outcome = outcomeOf(url.searchParams);
+  // Keep what was removed so the app can still read it after an SDK provider cleaned the address bar (getRedirectOutcome).
+  if (outcome) (globalThis as Record<symbol, unknown>)[OUTCOME_KEY] = outcome;
   for (const key of REDIRECT_PARAMS) url.searchParams.delete(key);
   return url.toString();
+}
+
+/** What an Atlas redirect told the page it landed on: `status` is e.g. `connected`, `error` or a continuation such as `needs_second_factor`. */
+export interface RedirectOutcome {
+  status?: string;
+  attemptId?: string;
+  /** The connection a Connections flow wrote (`__atlas_connection`). */
+  connectionId?: string;
+}
+
+// A global, not a module variable, so it is shared even when two copies of this package are bundled.
+const OUTCOME_KEY = Symbol.for('atlasauth.redirectOutcome');
+
+function outcomeOf(params: URLSearchParams): RedirectOutcome | null {
+  const status = params.get('__atlas_status');
+  const attemptId = params.get('__atlas_attempt');
+  const connectionId = params.get('__atlas_connection');
+  if (!status && !attemptId) return null;
+  return { ...(status ? { status } : {}), ...(attemptId ? { attemptId } : {}), ...(connectionId ? { connectionId } : {}) };
+}
+
+/**
+ * The outcome of the Atlas redirect this page landed on (for example `{ status: 'connected', connectionId }` after a
+ * Connections or connect-provider flow), whether it is still in the URL or an Atlas provider already removed it on load.
+ * Null when the page was not reached through an Atlas redirect.
+ */
+export function getRedirectOutcome(): RedirectOutcome | null {
+  const here = typeof window !== 'undefined' && window.location ? outcomeOf(new URLSearchParams(window.location.search)) : null;
+  return here ?? ((globalThis as Record<symbol, unknown>)[OUTCOME_KEY] as RedirectOutcome | undefined) ?? null;
 }

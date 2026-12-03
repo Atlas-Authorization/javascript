@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readRedirectResult, stripRedirectParams } from './redirect';
+import { getRedirectOutcome, readRedirectResult, stripRedirectParams } from './redirect';
 
 describe('readRedirectResult', () => {
   it('reads a completed sign-in — attempt + ticket, no leftover status', () => {
@@ -51,5 +51,13 @@ describe('stripRedirectParams', () => {
   it('leaves a URL without Atlas params unchanged in substance', () => {
     const url = new URL(stripRedirectParams('https://app.example.com/x?a=1'));
     expect(url.searchParams.get('a')).toBe('1');
+  });
+});
+
+describe('getRedirectOutcome', () => {
+  it('still reports a connect outcome after an SDK removed it from the URL', () => {
+    const cleaned = stripRedirectParams('https://app.example.com/settings?tab=x&__atlas_status=connected&__atlas_connection=conn_1');
+    expect(cleaned).toBe('https://app.example.com/settings?tab=x&__atlas_connection=conn_1');
+    expect(getRedirectOutcome()).toEqual({ status: 'connected', connectionId: 'conn_1' });
   });
 });
